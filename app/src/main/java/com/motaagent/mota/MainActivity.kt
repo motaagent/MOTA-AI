@@ -31,10 +31,13 @@ import java.util.Locale
 
 private const val INTRO = "আসসালামু আলাইকুম! আমি মোটা। আপনাকে কীভাবে সাহায্য করতে পারি?"
 private const val PREF_VOICE = "voice_name"
+// Voices the owner picked by ear: numbers 4 and 8 in the name-sorted list.
+private val CHOSEN_NUMBERS = listOf(4, 8)
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     private var voices: List<Voice> = emptyList()
+    private var numbers: List<Int> = emptyList()
     private var ready by mutableStateOf(false)
     private var status by mutableStateOf("কণ্ঠ প্রস্তুত হচ্ছে...")
 
@@ -89,17 +92,24 @@ class MainActivity : ComponentActivity() {
         }
         engine.language = locale
 
-        voices = runCatching { engine.voices.orEmpty().toList() }
+        val allVoices = runCatching { engine.voices.orEmpty().toList() }
             .getOrDefault(emptyList())
             .filter { it.locale.language == "bn" }
             .filterNot { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in it.features }
             .sortedBy { it.name }
 
+        // Phones with fewer voices keep the full list.
+        val chosen = CHOSEN_NUMBERS.mapNotNull { allVoices.getOrNull(it - 1) }
+        val useChosen = chosen.size == CHOSEN_NUMBERS.size
+        voices = if (useChosen) chosen else allVoices
+        numbers = if (useChosen) CHOSEN_NUMBERS else (1..allVoices.size).toList()
+
         val saved = prefs.getString(PREF_VOICE, null)
-        voices.firstOrNull { it.name == saved }?.let { engine.voice = it }
+        (voices.firstOrNull { it.name == saved } ?: voices.firstOrNull())
+            ?.let { engine.voice = it }
 
         ready = true
-        status = if (voices.size > 1) "বাংলা কণ্ঠ: ${voices.size}টি" else ""
+        status = voiceLabel(engine.voice)
         speakIntro()
     }
 
@@ -118,9 +128,15 @@ class MainActivity : ComponentActivity() {
         val voice = voices[index]
         engine.voice = voice
         prefs.edit().putString(PREF_VOICE, voice.name).apply()
-        val net = if (voice.isNetworkConnectionRequired) " (ইন্টারনেট লাগবে)" else ""
-        status = "কণ্ঠ ${index + 1}/${voices.size}$net"
+        status = voiceLabel(voice)
         speakIntro()
+    }
+
+    private fun voiceLabel(voice: Voice?): String {
+        val index = voices.indexOfFirst { it.name == voice?.name }
+        if (voice == null || index < 0) return ""
+        val net = if (voice.isNetworkConnectionRequired) " (ইন্টারনেট লাগবে)" else ""
+        return "কণ্ঠ নম্বর ${numbers[index]}$net"
     }
 
     private fun openVoiceSettings() {
