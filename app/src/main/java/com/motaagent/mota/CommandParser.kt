@@ -211,7 +211,7 @@ object CommandParser {
         }
         val endings = words("ওপেন করো", "চালু করো", "ওপেন করুন", "খোলো", "খুলো", "খুলুন", "খুলে দাও", "ওপেন")
         val ending = endings.firstOrNull { t.endsWith(" $it") } ?: return null
-        val name = t.removeSuffix(ending).trim().removeSuffix(normalize("অ্যাপটা")).removeSuffix(normalize("অ্যাপ")).trim()
+        val name = t.removeSuffix(ending).trim().removeSuffix(" " + normalize("অ্যাপটা")).removeSuffix(" " + normalize("অ্যাপ")).trim()
         return if (name.isEmpty()) null else Command.OpenApp(name)
     }
 }
