@@ -12,8 +12,19 @@ android {
         applicationId = "com.motaagent.mota"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
+    }
+
+    // A fixed signing key (from a GitHub secret) lets new APKs install over old ones.
+    val motaKeystore = System.getenv("MOTA_KEYSTORE")
+    if (motaKeystore != null) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(motaKeystore)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     compileOptions {

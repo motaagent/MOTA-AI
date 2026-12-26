@@ -3,10 +3,15 @@ package com.motaagent.mota
 import android.content.Intent
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +46,8 @@ class MainActivity : ComponentActivity() {
     private var ready by mutableStateOf(false)
     private var status by mutableStateOf("কণ্ঠ প্রস্তুত হচ্ছে...")
 
+    private var speaking by mutableStateOf(false)
+
     private val prefs by lazy { getSharedPreferences("mota", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,6 +56,8 @@ class MainActivity : ComponentActivity() {
             HomeScreen(
                 ready = ready,
                 status = status,
+                speaking = speaking,
+                onMic = { status = "কথা শোনার ব্যবস্থা পরের ধাপে আসবে।" },
                 onSpeak = ::speakIntro,
                 onChangeVoice = ::nextVoice,
                 onOpenSettings = ::openVoiceSettings
@@ -91,6 +100,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         engine.language = locale
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) { speaking = true }
+            override fun onDone(utteranceId: String?) { speaking = false }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { speaking = false }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { speaking = false }
+        })
 
         val allVoices = runCatching { engine.voices.orEmpty().toList() }
             .getOrDefault(emptyList())
@@ -149,6 +165,8 @@ class MainActivity : ComponentActivity() {
 private fun HomeScreen(
     ready: Boolean,
     status: String,
+    speaking: Boolean,
+    onMic: () -> Unit,
     onSpeak: () -> Unit,
     onChangeVoice: () -> Unit,
     onOpenSettings: () -> Unit
@@ -157,6 +175,7 @@ private fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF050B14))
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -167,14 +186,20 @@ private fun HomeScreen(
             fontSize = 48.sp,
             fontWeight = FontWeight.Bold
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+        VoiceOrb(speaking = speaking)
+        Spacer(Modifier.height(16.dp))
         Text(
             text = INTRO,
             color = Color.White,
             fontSize = 18.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onMic, shape = CircleShape, modifier = Modifier.size(80.dp)) {
+            Text("🎤", fontSize = 28.sp)
+        }
+        Spacer(Modifier.height(16.dp))
         Button(onClick = onSpeak, enabled = ready) { Text("আবার বলো") }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = onChangeVoice, enabled = ready) { Text("কণ্ঠ বদলাও") }
