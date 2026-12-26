@@ -31,7 +31,7 @@ jobs:
           else
             echo "::warning::MOTA_KEYSTORE_BASE64 is not set; using a temporary key"
           fi
-      - run: gradle :app:assembleDebug --no-daemon
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
       - name: Show signing certificate
         run: |
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk

@@ -1,0 +1,50 @@
+package com.motaagent.mota
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CommandParserTest {
+    private fun parse(text: String) = CommandParser.parse(text)
+
+    @Test fun timeAndDate() {
+        assertEquals(Command.Time, parse("এখন কয়টা বাজে?"))
+        assertEquals(Command.Time, parse("What time is it?"))
+        assertEquals(Command.Date, parse("আজ কত তারিখ"))
+    }
+
+    @Test fun alarms() {
+        assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
+        assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))
+        assertEquals(Command.Alarm(18, 15), parse("set an alarm for 6:15 p.m."))
+        assertEquals(Command.Alarm(0, 0), parse("রাত ১২টায় অ্যালার্ম"))
+        assertEquals(Command.Timer(300), parse("৫ মিনিটের টাইমার দাও"))
+    }
+
+    @Test fun appsAndSearch() {
+        assertEquals(Command.OpenApp("হোয়াটসঅ্যাপ".let(CommandParser::normalize)), parse("হোয়াটসঅ্যাপ খোলো"))
+        assertEquals(Command.OpenApp("youtube"), parse("open YouTube"))
+        assertEquals(Command.YouTube(CommandParser.normalize("বাংলা গান")), parse("ইউটিউবে বাংলা গান চালাও"))
+        assertEquals(Command.Search("weather dhaka"), parse("search for weather Dhaka"))
+    }
+
+    @Test fun systemActions() {
+        assertEquals(Command.Torch(true), parse("টর্চ জ্বালাও"))
+        assertEquals(Command.Torch(false), parse("torch off"))
+        assertEquals(Command.Volume(true), parse("ভলিউম বাড়াও"))
+        assertEquals(Command.SystemSettings("wifi"), parse("ওয়াইফাই সেটিংস খোলো"))
+        assertEquals(Command.Dial("01712345678"), parse("01712345678 নম্বরে কল করো"))
+    }
+
+    @Test fun ordinaryQuestionsGoToChat() {
+        assertTrue(parse("বাংলাদেশের রাজধানী কী?") is Command.Chat)
+        assertTrue(parse("how do magnets work") is Command.Chat)
+    }
+
+    @Test fun wakeWords() {
+        assertEquals("", CommandParser.afterWakeWord("Hey MOTA"))
+        assertEquals(CommandParser.normalize("কয়টা বাজে"), CommandParser.afterWakeWord("ওই মোটা কয়টা বাজে"))
+        assertNull(CommandParser.afterWakeWord("আজ আবহাওয়া ভালো"))
+    }
+}
