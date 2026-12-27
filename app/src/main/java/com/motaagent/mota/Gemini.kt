@@ -25,8 +25,9 @@ object Gemini {
         memories: List<String> = emptyList(),
         files: List<Attachment> = emptyList()
     ): Result<String> =
-        if (apiKey.startsWith("gsk_")) Groq.reply(apiKey, persona(memories), history, files)
-        else gemini(apiKey, model, history, memories, files)
+        AiServer.forKey(apiKey)
+            ?.let { OpenAiCompatible.reply(it, apiKey, persona(memories), history, files) }
+            ?: gemini(apiKey, model, history, memories, files)
 
     private fun persona(memories: List<String>) =
         PERSONA +

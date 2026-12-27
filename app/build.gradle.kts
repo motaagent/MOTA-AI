@@ -12,8 +12,8 @@ android {
         applicationId = "com.motaagent.mota"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.2"
+        versionCode = 13
+        versionName = "1.3"
     }
 
     // A fixed signing key (from a GitHub secret) lets new APKs install over old ones.

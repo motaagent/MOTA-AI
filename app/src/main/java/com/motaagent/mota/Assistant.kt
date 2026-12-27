@@ -32,6 +32,8 @@ class Assistant(context: Context) {
     init {
         Ui.english = store.english
         Ui.accent = store.accent
+        AiServer.url = store.serverUrl
+        AiServer.model = store.serverModel
     }
     private val actions = DeviceActions(context)
     private val listener = Listener(context)

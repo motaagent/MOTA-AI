@@ -6,14 +6,50 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Client for Groq's free plan, used when the saved key starts with "gsk_". Call off the main thread. */
-object Groq {
-    private const val TEXT_MODEL = "openai/gpt-oss-120b"
-    private const val IMAGE_MODEL = "qwen/qwen3.8-27b"
+/** A service that follows the OpenAI chat format. */
+data class Server(val name: String, val url: String, val textModel: String, val imageModel: String)
 
-    fun reply(apiKey: String, persona: String, history: List<Message>, files: List<Attachment>): Result<String> =
+/** The server address and model typed in Settings, for companies not listed below. */
+object AiServer {
+    var url = ""
+    var model = ""
+
+    private val groq = Server(
+        "Groq", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"
+    )
+
+    /** Picks the server from the start of the key; null means Gemini. */
+    fun forKey(key: String): Server? = when {
+        key.startsWith("gsk_") -> groq
+        key.startsWith("AIza") -> null
+        key.startsWith("sk-or-") -> Server(
+            "OpenRouter", "https://openrouter.ai/api/v1/chat/completions",
+            model.ifEmpty { "openrouter/free" }, model.ifEmpty { "openrouter/free" }
+        )
+        url.isNotEmpty() -> Server("AI", endpoint(url), model, model)
+        else -> null
+    }
+
+    fun endpoint(address: String): String {
+        val clean = address.trim().trimEnd('/')
+        return if (clean.endsWith("/chat/completions")) clean else "$clean/chat/completions"
+    }
+}
+
+/** Client for every non-Gemini service. Call off the main thread. */
+object OpenAiCompatible {
+    fun reply(
+        server: Server,
+        apiKey: String,
+        persona: String,
+        history: List<Message>,
+        files: List<Attachment>
+    ): Result<String> =
         runCatching {
-            check(files.none { it.mime == "application/pdf" }) { "Groq দিয়ে PDF পড়া যায় না। ছবি বা লেখার File দিন।" }
+            // The key must never travel unencrypted.
+            check(server.url.startsWith("https://")) { "Server URL অবশ্যই https:// দিয়ে শুরু হতে হবে।" }
+            check(server.textModel.isNotEmpty()) { "Settings-এ Model-এর নাম দিন।" }
+            check(files.none { it.mime == "application/pdf" }) { "এই AI দিয়ে PDF পড়া যায় না। ছবি বা লেখার File দিন।" }
             val images = files.filter { it.mime.startsWith("image/") }.take(3)
 
             // The free plan allows few words per minute, so only the latest turns are sent.
@@ -40,10 +76,10 @@ object Groq {
                 )
             }
             val body = JSONObject()
-                .put("model", if (images.isEmpty()) TEXT_MODEL else IMAGE_MODEL)
+                .put("model", if (images.isEmpty()) server.textModel else server.imageModel)
                 .put("messages", messages)
 
-            val connection = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+            val connection = URL(server.url).openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = "POST"
                 connection.connectTimeout = 15000
@@ -61,11 +97,12 @@ object Groq {
                         JSONObject(raw).getJSONObject("error").getString("message")
                     }.getOrDefault("").replace(apiKey, "***").take(300)
                     val reason = when (code) {
-                        401, 403 -> "Groq API Key ঠিক নেই বা অনুমতি নেই (কোড $code)।"
+                        401, 403 -> "${server.name} API Key ঠিক নেই বা অনুমতি নেই (কোড $code)।"
+                        404 -> "Server URL বা Model পাওয়া যায়নি (কোড 404)।"
                         429 -> "বিনামূল্যের সীমা আপাতত শেষ। একটু পরে চেষ্টা করুন।"
                         else -> "AI সার্ভারে সমস্যা (কোড $code)।"
                     }
-                    error(if (detail.isEmpty()) reason else "$reason\nGroq বলছে: $detail")
+                    error(if (detail.isEmpty()) reason else "$reason\n${server.name} বলছে: $detail")
                 }
                 val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 val text = json.getJSONArray("choices").getJSONObject(0).getJSONObject("message")

@@ -40,6 +40,14 @@ class Store(context: Context) {
         get() = prefs.getBoolean("ask_before_open", false)
         set(value) = prefs.edit().putBoolean("ask_before_open", value).apply()
 
+    var serverUrl: String
+        get() = prefs.getString("server_url", "").orEmpty()
+        set(value) = prefs.edit().putString("server_url", value.filterNot { it.isWhitespace() }).apply()
+
+    var serverModel: String
+        get() = prefs.getString("server_model", "").orEmpty()
+        set(value) = prefs.edit().putString("server_model", value.trim()).apply()
+
     var english: Boolean
         get() = prefs.getBoolean("english", false)
         set(value) = prefs.edit().putBoolean("english", value).apply()

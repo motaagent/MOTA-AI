@@ -385,6 +385,8 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
     var key by remember { mutableStateOf(assistant.store.apiKey) }
     var model by remember { mutableStateOf(assistant.store.model) }
     var saved by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(assistant.store.serverUrl) }
+    var serverModel by remember { mutableStateOf(assistant.store.serverModel) }
     var askFirst by remember { mutableStateOf(assistant.store.askBeforeOpen) }
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Row {
@@ -404,13 +406,15 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
                 RoundButton(if (Ui.accent == index) "✓" else "", color) { assistant.changeAccent(index) }
             }
         }
-        Section("AI (Groq / Gemini)")
+        Section(tr("AI (যেকোনো কোম্পানি)", "AI (any company)"))
         Text(
             tr(
-                "gsk_ দিয়ে শুরু হলে Groq, নাহলে Gemini ব্যবহার হবে। Key এই ফোনে রাখা হয়। আপনার কথা, ছবি, ফাইল ও " +
-                    "Memory ওই কোম্পানির সার্ভারে যায়, তাই গোপন কিছু বলবেন না।",
-                "A key starting with gsk_ uses Groq, otherwise Gemini. Your messages, files and memory are sent " +
-                    "to that company, so do not share secrets."
+                "Groq (gsk_), Gemini (AIza) ও OpenRouter (sk-or-) Key নিজে চিনে নেয়। অন্য কোম্পানি হলে তাদের " +
+                    "Server URL ও Model-ও দিন। আপনার কথা, ছবি, ফাইল, Memory ও Key ওই সার্ভারে যায়, তাই শুধু " +
+                    "বিশ্বস্ত কোম্পানি ব্যবহার করুন।",
+                "Groq (gsk_), Gemini (AIza) and OpenRouter (sk-or-) keys are recognised. For other companies add " +
+                    "their server URL and model. Your messages, files, memory and key go to that server, so use " +
+                    "only companies you trust."
             ),
             fontSize = 13.sp, color = Soft
         )
@@ -420,12 +424,26 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = model, onValueChange = { model = it }, label = { Text(tr("Gemini Model (Groq-এ লাগে না)", "Gemini model (not used by Groq)")) },
+            value = model, onValueChange = { model = it }, label = { Text(tr("Gemini Model (শুধু Gemini-র জন্য)", "Gemini model (Gemini only)")) },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = url, onValueChange = { url = it },
+            label = { Text(tr("Server URL (অন্য কোম্পানি হলে)", "Server URL (other companies)")) },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = serverModel, onValueChange = { serverModel = it },
+            label = { Text(tr("ওই কোম্পানির Model", "Model of that company")) },
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = {
             assistant.store.apiKey = key
             assistant.store.model = model
+            assistant.store.serverUrl = url
+            assistant.store.serverModel = serverModel
+            AiServer.url = assistant.store.serverUrl
+            AiServer.model = assistant.store.serverModel
             saved = tr("সংরক্ষণ করা হলো।", "Saved.")
         }) { Text("Save") }
         Text(saved, color = Sky, fontSize = 13.sp)
