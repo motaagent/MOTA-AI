@@ -8,7 +8,8 @@ sealed class Command {
     object Date : Command()
     object Greeting : Command()
     object Identity : Command()
-    data class YouTube(val query: String) : Command()
+    data class YouTube(val query: String, val play: Boolean = false) : Command()
+    data class SendMessage(val text: String, val whatsApp: Boolean) : Command()
     data class Search(val query: String) : Command()
     data class OpenApp(val name: String) : Command()
     data class Alarm(val hour: Int, val minute: Int) : Command()
@@ -84,6 +85,7 @@ object CommandParser {
         }
         parseChatGpt(t)?.let { return it }
         parseNotes(t)?.let { return it }
+        parseMessage(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
         parseVolume(t)?.let { return it }
         parseTimerOrAlarm(t)?.let { return it }
@@ -252,16 +254,32 @@ object CommandParser {
 
     private val searchFiller = words(
         "সার্চ", "খুঁজে", "খোঁজ", "খোঁজো", "করো", "কর", "করুন", "দাও", "দেখাও", "চালাও", "বাজাও",
-        "search", "for", "on", "in", "play", "please", "open", "খোলো", "খুলো", "খুলে", "ওপেন", "থেকে", "এ", "তে"
+        "search", "for", "on", "in", "please", "open", "খোলো", "খুলো", "খুলে", "ওপেন", "থেকে", "এ", "তে",
+        "করে", "করুন", "করবে", "দিয়ে", "দে", "দিন", "দেন", "দিবা", "গিয়ে", "যাও", "একটা", "একটি", "আমাকে", "চালু"
     )
 
+    private val playWords = words("চালাও", "চালান", "বাজাও", "বাজান", "শোনাও", "শুনাও", "প্লে", "play", "chalao", "bajao", "shonao")
+
+    /** YouTube is meant when it is named, or when a song is asked for. */
     private fun parseYouTube(t: String): Command? {
-        val names = words("ইউটিউবে", "ইউটিউব", "youtube")
-        if (!t.hasAny(names)) return null
-        val wantsSomething = t.hasAny(words("সার্চ", "খুঁজ", "খোঁজ", "চালাও", "বাজাও", "দেখাও", "search", "play"))
-        if (!wantsSomething) return null
-        val query = t.without(searchFiller + names)
-        return if (query.isEmpty()) null else Command.YouTube(query)
+        val names = words("ইউটিউবে", "ইউটিউবের", "ইউটিউব", "youtube")
+        val tokens = t.split(" ")
+        val song = tokens.any { token -> words("গান", "gaan", "song", "music").any { token.startsWith(it) } }
+        if (!t.hasAny(names) && !song) return null
+        val play = tokens.any { it in playWords }
+        if (!play && !t.hasAny(words("সার্চ", "খুঁজ", "খোঁজ", "দেখাও", "search"))) return null
+        val query = t.without(searchFiller + playWords + names)
+        return if (query.isEmpty()) null else Command.YouTube(query, play)
+    }
+
+    /** "হোয়াটসঅ্যাপে লিখো ..." or "মেসেজ লিখো ...": only prepares the text. */
+    private fun parseMessage(t: String): Command? {
+        val whatsApp = words("হোয়াটসঅ্যাপে ", "ওয়াটসঅ্যাপে ", "whatsapp e ", "whatsapp ").firstOrNull { t.startsWith(it.trim() + " ") }
+        val rest = if (whatsApp == null) t else t.removePrefix(whatsApp.trim()).trim()
+        val verbs = if (whatsApp == null) words("মেসেজ লিখো", "মেসেজ লেখো", "write message", "write a message")
+        else words("মেসেজ লিখো", "মেসেজ লেখো", "মেসেজ দাও", "মেসেজ পাঠাও", "লিখো", "লেখো", "likho", "write")
+        val text = afterAny(rest, verbs)
+        return if (text.isNullOrEmpty()) null else Command.SendMessage(text, whatsApp != null)
     }
 
     private fun parseSearch(t: String): Command? {

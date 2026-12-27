@@ -57,6 +57,14 @@ class CommandParserTest {
         assertEquals(Command.LastPhoto, parse("স্ক্রিনশট দেখো"))
     }
 
+    @Test fun songsAndMessages() {
+        val n = CommandParser::normalize
+        assertEquals(Command.YouTube(n("হাবিবের গান")), parse("ইউটিউব ওপেন করে হাবিবের গান সার্চ দাও"))
+        assertEquals(Command.YouTube(n("আইয়ুব বাচ্চুর গান"), true), parse("আইয়ুব বাচ্চুর গান চালাও"))
+        assertEquals(Command.SendMessage(n("আমি আসছি"), true), parse("হোয়াটসঅ্যাপে লিখো আমি আসছি"))
+        assertTrue(parse("বাগান নিয়ে কিছু বলো") is Command.Chat)
+    }
+
     @Test fun apiKeys() {
         assertEquals("Groq", Ai.detect("gsk_example")?.company)
         assertEquals("Gemini", Ai.detect("AIzaExample")?.company)
@@ -76,7 +84,7 @@ class CommandParserTest {
     @Test fun appsAndSearch() {
         assertEquals(Command.OpenApp("হোয়াটসঅ্যাপ".let(CommandParser::normalize)), parse("হোয়াটসঅ্যাপ খোলো"))
         assertEquals(Command.OpenApp("youtube"), parse("open YouTube"))
-        assertEquals(Command.YouTube(CommandParser.normalize("বাংলা গান")), parse("ইউটিউবে বাংলা গান চালাও"))
+        assertEquals(Command.YouTube(CommandParser.normalize("বাংলা গান"), true), parse("ইউটিউবে বাংলা গান চালাও"))
         assertEquals(Command.Search("weather dhaka"), parse("search for weather Dhaka"))
     }
 

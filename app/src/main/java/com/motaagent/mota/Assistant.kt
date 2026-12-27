@@ -114,6 +114,19 @@ class Assistant(context: Context) {
 
     private val listenTask = Runnable { listenOnce() }
 
+    // Some phones never report that speaking ended, which would leave the mic off for good.
+    private val speechCheck = object : Runnable {
+        override fun run() {
+            if (mode != Mode.SPEAKING) return
+            if (speaker.speaking) {
+                main.postDelayed(this, 1500)
+            } else {
+                mode = Mode.IDLE
+                scheduleListen()
+            }
+        }
+    }
+
     fun onShow() {
         visible = true
         tasks = store.tasks
@@ -323,11 +336,11 @@ class Assistant(context: Context) {
                 }
                 val silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                 failures = if (silent) 0 else failures + 1
-                if (failures >= 8) {
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                     handsFree = false
-                    status = tr("কথা শোনা যাচ্ছে না (কোড $error)। মাইক বন্ধ করলাম।", "Cannot hear (code $error). Mic turned off.")
+                    status = tr("মাইকের অনুমতি নেই।", "No microphone permission.")
                 } else {
-                    scheduleListen(if (silent) 300 else 2000)
+                    scheduleListen(if (silent) 100 else if (failures < 5) 1000 else 10000)
                 }
             }
         )
@@ -382,7 +395,12 @@ class Assistant(context: Context) {
             Command.Identity -> answer(say4("আমি মোটা, আপনার ব্যক্তিগত সহকারী।", "I am MOTA, your personal assistant.", "मैं मोटा हूँ, आपका निजी सहायक।", "میں موٹا ہوں، آپ کا ذاتی معاون۔"))
             is Command.Torch -> done(actions.torch(command.on), if (command.on) say4("টর্চ জ্বালালাম।", "Torch on.", "टॉर्च चालू।", "ٹارچ آن۔") else say4("টর্চ বন্ধ করলাম।", "Torch off.", "टॉर्च बंद।", "ٹارچ بند۔"))
             is Command.Volume -> done(actions.volume(command.up), if (command.up) say4("ভলিউম বাড়ালাম।", "Volume up.", "आवाज़ बढ़ा दी।", "آواز بڑھا دی۔") else say4("ভলিউম কমালাম।", "Volume down.", "आवाज़ कम कर दी।", "آواز کم کر دی۔"))
-            is Command.YouTube -> openNow(tr("ইউটিউব", "YouTube")) { actions.youtube(command.query) }
+            is Command.YouTube -> openNow(tr("ইউটিউব", "YouTube")) {
+                if (command.play) actions.playSong(command.query) else actions.youtube(command.query)
+            }
+            is Command.SendMessage -> openNow(if (command.whatsApp) "WhatsApp" else tr("মেসেজ", "Messages")) {
+                actions.message(command.text, command.whatsApp)
+            }
             is Command.Search -> openNow(tr("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
             is Command.OpenApp -> {
                 val app = actions.findApp(command.name)
@@ -560,8 +578,11 @@ class Assistant(context: Context) {
 
     private fun say(text: String) {
         stopListening()
-        if ((visible || background) && speaker.speak(text)) mode = Mode.SPEAKING
-        else {
+        if ((visible || background) && speaker.speak(text)) {
+            mode = Mode.SPEAKING
+            main.removeCallbacks(speechCheck)
+            main.postDelayed(speechCheck, 6000)
+        } else {
             mode = Mode.IDLE
             scheduleListen()
         }

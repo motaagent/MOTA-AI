@@ -12,7 +12,7 @@ object Gemini {
         "You are MOTA (মোটা), the user's personal voice assistant who talks like a close, caring friend: " +
             "warm, natural, informal but respectful. You are an AI and say so if asked. Your name is always MOTA; " +
             "never introduce yourself by any other name. " +
-            "Keep answers short and easy to speak aloud, " +
+            "Answer in one to three sentences unless asked for more. Keep answers short and easy to speak aloud, " +
             "without markdown. When asked to write something, write the full text. When the user tells a new lasting fact about " +
             "themselves (name, likes, family, plans), add a last line 'MEMORY: <the fact>'. Never save passwords, " +
             "PINs, codes or card numbers. You cannot perform " +
@@ -37,11 +37,11 @@ object Gemini {
         files: List<Attachment>
     ): Result<String> = runCatching {
         val contents = JSONArray()
-        history.filter { it.ai }.takeLast(30).dropWhile { !it.fromUser }.forEach {
+        history.filter { it.ai }.takeLast(8).dropWhile { !it.fromUser }.forEach {
             contents.put(
                 JSONObject()
                     .put("role", if (it.fromUser) "user" else "model")
-                    .put("parts", JSONArray().put(JSONObject().put("text", it.text)))
+                    .put("parts", JSONArray().put(JSONObject().put("text", it.text.take(1500))))
             )
         }
         // Chosen files go with the newest user turn only.

@@ -117,6 +117,8 @@ class Speaker(
         return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + net
     }
 
+    val speaking get() = tts?.isSpeaking == true
+
     fun stop() {
         tts?.stop()
     }

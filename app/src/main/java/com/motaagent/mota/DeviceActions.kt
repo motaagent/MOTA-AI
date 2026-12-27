@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -81,6 +82,23 @@ class DeviceActions(private val context: Context) {
                 .putExtra(Intent.EXTRA_TEXT, text)
                 .setPackage("com.openai.chatgpt")
         ) || start(Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/?q=" + Uri.encode(text))))
+
+    /** YouTube Music can start a song by itself; otherwise YouTube shows the results. */
+    fun playSong(query: String) = start(
+        Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .setPackage("com.google.android.apps.youtube.music")
+            .putExtra(SearchManager.QUERY, query)
+    ) || youtube(query)
+
+    /** Fills in the message; the user picks the person and presses send. */
+    fun message(text: String, whatsApp: Boolean): Boolean {
+        val intent = if (whatsApp) {
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).setPackage("com.whatsapp")
+        } else {
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", text)
+        }
+        return start(intent)
+    }
 
     fun youtube(query: String) = start(
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)))

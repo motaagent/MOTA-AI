@@ -53,7 +53,7 @@ class Listener(private val context: Context) {
         fun stuck() {
             if (mine != session) return
             destroy()
-            onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+            if (partial.isNotBlank()) onText(listOf(partial)) else onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
         }
 
         engine.setRecognitionListener(object : RecognitionListener {
@@ -72,7 +72,7 @@ class Listener(private val context: Context) {
                 // A failed recogniser is often unusable, so start fresh next time.
                 destroy()
                 // Keep words that were already heard when the recogniser gives up.
-                if (error == SpeechRecognizer.ERROR_NO_MATCH && partial.isNotBlank()) onText(listOf(partial))
+                if (partial.isNotBlank()) onText(listOf(partial))
                 else onError(error)
             }
 
