@@ -106,8 +106,9 @@ object CommandParser {
 
     private fun parseControl(t: String): Command? {
         // Short sentences only, so that a question containing these words still reaches the AI.
-        if (t.split(" ").size > 6) return null
-        if (t.hasAny(sleepPhrases)) return Command.Sleep
+        if (t.split(" ").size > 5) return null
+        val asking = t.hasAny(words("কখন", "কেন", "কীভাবে", "কিভাবে", "when", "why", "how"))
+        if (!asking && t.hasAny(sleepPhrases)) return Command.Sleep
         if (t.hasAny(wakeUpPhrases)) return Command.Wake
         return null
     }
@@ -256,13 +257,28 @@ object CommandParser {
         return if (query.isEmpty()) null else Command.Search(query)
     }
 
+    private val politeWords = words("তো", "একটু", "প্লিজ", "আমার", "দয়া করে", "please", "ektu", "amar", "to")
+
+    private val openPhrases = words(
+        "ওপেন করে দাও", "ওপেন করে দে", "ওপেন করো", "ওপেন করুন", "ওপেন কর", "ওপেন",
+        "চালু করে দাও", "চালু করো", "চালু করুন", "চালু কর",
+        "অন করে দাও", "অন করো", "খুলে দাও", "খুলে দে", "খোলো", "খুলো", "খুলুন", "খোল",
+        "open koro", "open kore dao", "open", "on koro", "chalu koro", "kholo", "khulo", "khule dao"
+    )
+
     private fun parseOpenApp(t: String): Command? {
-        for (prefix in listOf("open ", "launch ")) {
-            if (t.startsWith(prefix)) return Command.OpenApp(t.removePrefix(prefix).removeSuffix(" app").trim())
-        }
-        val endings = words("ওপেন করো", "চালু করো", "ওপেন করুন", "খোলো", "খুলো", "খুলুন", "খুলে দাও", "ওপেন")
-        val ending = endings.firstOrNull { t.endsWith(" $it") } ?: return null
-        val name = t.removeSuffix(ending).trim().removeSuffix(" " + normalize("অ্যাপটা")).removeSuffix(" " + normalize("অ্যাপ")).trim()
-        return if (name.isEmpty()) null else Command.OpenApp(name)
+        val clean = t.without(politeWords)
+        val name = listOf("open ", "launch ", words("ওপেন করো")[0] + " ")
+            .firstOrNull { clean.startsWith(it) }?.let { clean.removePrefix(it) }
+            ?: openPhrases.firstOrNull { clean.endsWith(" $it") }?.let { clean.removeSuffix(it) }
+            ?: return null
+        val app = name.trim()
+            .removeSuffix(" app")
+            .removeSuffix(" " + normalize("অ্যাপটা"))
+            .removeSuffix(" " + normalize("অ্যাপ"))
+            .removeSuffix(" " + normalize("টা"))
+            .trim()
+        return if (app.isEmpty()) null else Command.OpenApp(app)
     }
+
 }

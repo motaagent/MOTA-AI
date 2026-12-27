@@ -23,6 +23,7 @@ class Speaker(
     private var tts: TextToSpeech? = null
     private var voices: List<Voice> = emptyList()
     private var numbers: List<Int> = emptyList()
+    private var utterance = 0
     var ready = false
         private set
 
@@ -45,11 +46,11 @@ class Speaker(
         }
         engine.language = locale
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = report(true)
-            override fun onDone(utteranceId: String?) = report(false)
-            override fun onStop(utteranceId: String?, interrupted: Boolean) = report(false)
+            override fun onStart(utteranceId: String?) = report(utteranceId, true)
+            override fun onDone(utteranceId: String?) = report(utteranceId, false)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = report(utteranceId, false)
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = report(false)
+            override fun onError(utteranceId: String?) = report(utteranceId, false)
         })
 
         val all = runCatching { engine.voices.orEmpty().toList() }
@@ -68,14 +69,15 @@ class Speaker(
         onReady(label())
     }
 
-    private fun report(speaking: Boolean) {
-        main.post { onSpeaking(speaking) }
+    private fun report(id: String?, speaking: Boolean) {
+        main.post { if (id == utterance.toString()) onSpeaking(speaking) }
     }
 
     /** Returns false when nothing will be spoken. */
     fun speak(text: String): Boolean {
         if (!ready) return false
-        return tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, "mota") == TextToSpeech.SUCCESS
+        utterance++
+        return tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, utterance.toString()) == TextToSpeech.SUCCESS
     }
 
     fun nextVoice(): String {

@@ -200,6 +200,7 @@ class Assistant(context: Context) {
         status = if (asleep) "ঘুমিয়ে আছি। বলুন \"অন হয়ে যাও\"" else "শুনছি... বলুন"
         listener.listen(
             language,
+            onPartial = { status = "শুনছি: $it" },
             onText = { heard ->
                 failures = 0
                 mode = Mode.IDLE
@@ -219,16 +220,18 @@ class Assistant(context: Context) {
         )
     }
 
-    private fun understand(heard: String) {
+    private fun understand(guesses: List<String>) {
+        // Prefer a guess that is a known command over the recogniser's first choice.
+        val heard = guesses.firstOrNull {
+            CommandParser.parse(CommandParser.afterWakeWord(it) ?: it) !is Command.Chat
+        } ?: guesses.first()
+        status = "শুনলাম: $heard"
         val afterWake = CommandParser.afterWakeWord(heard)
         val said = afterWake?.takeIf { it.isNotEmpty() } ?: heard
         val command = CommandParser.parse(said)
         when {
             asleep -> if (command is Command.Wake) handle(said) else scheduleListen()
-            pending != null -> {
-                val yes = CommandParser.yesNo(said)
-                if (yes == null) scheduleListen() else confirm(yes)
-            }
+            pending != null && CommandParser.yesNo(said) != null -> confirm(CommandParser.yesNo(said) == true)
             wakeWord && afterWake == null && command !is Command.Sleep -> scheduleListen()
             afterWake != null && afterWake.isEmpty() -> answer("জি, বলুন।")
             else -> handle(said)
@@ -240,6 +243,7 @@ class Assistant(context: Context) {
         if (text.isEmpty() && attachments.isEmpty()) return
         stopListening()
         mode = Mode.IDLE
+        pending = null
         val command = CommandParser.parse(text)
         if (attachments.isNotEmpty() || command is Command.Chat) {
             val files = attachments
@@ -255,12 +259,13 @@ class Assistant(context: Context) {
             Command.Identity -> answer("আমি মোটা, আপনার ব্যক্তিগত সহকারী।")
             is Command.Torch -> done(actions.torch(command.on), if (command.on) "টর্চ জ্বালালাম।" else "টর্চ বন্ধ করলাম।")
             is Command.Volume -> done(actions.volume(command.up), if (command.up) "ভলিউম বাড়ালাম।" else "ভলিউম কমালাম।")
-            is Command.YouTube -> ask("ইউটিউবে \"${command.query}\" খুঁজব?") { actions.youtube(command.query) }
-            is Command.Search -> ask("ইন্টারনেটে \"${command.query}\" খুঁজব?") { actions.webSearch(command.query) }
+            is Command.YouTube -> openNow("ইউটিউব") { actions.youtube(command.query) }
+            is Command.Search -> openNow("ইন্টারনেট সার্চ") { actions.webSearch(command.query) }
             is Command.OpenApp -> {
                 val app = actions.findApp(command.name)
                 if (app == null) answer("\"${command.name}\" নামে কোনো App পাইনি।")
-                else ask("${app.first} খুলব?") { actions.open(app.second) }
+                else if (store.askBeforeOpen) ask("${app.first} খুলব?") { actions.open(app.second) }
+                else openNow(app.first) { actions.open(app.second) }
             }
             is Command.Alarm -> ask("${clock(command.hour, command.minute)}-এ অ্যালার্ম দেব?") {
                 actions.alarm(command.hour, command.minute)
@@ -351,6 +356,15 @@ class Assistant(context: Context) {
             val photo = Attachments.latestPhoto(app)?.let { Attachments.read(app, it) }
             if (photo != null) chat("এই ছবিতে কী আছে বুঝিয়ে বলো।", listOf(photo))
             photo != null
+        }
+    }
+
+    /** For harmless actions the user just asked for by name. */
+    private fun openNow(name: String, run: () -> Boolean) {
+        if (!visible && !Settings.canDrawOverlays(app)) {
+            answer("অ্যাপের বাইরে থেকে কিছু খুলতে Settings-এ ভাসমান আইকনের অনুমতি দিন।")
+        } else {
+            done(run(), "$name খুলছি।")
         }
     }
 

@@ -31,6 +31,16 @@ class CommandParserTest {
         assertNull(CommandParser.yesNo("কয়টা বাজে"))
     }
 
+    @Test fun openingPhrases() {
+        val app = Command.OpenApp(CommandParser.normalize("ফেসবুক"))
+        listOf("ফেসবুক ওপেন করে দাও", "ফেসবুকটা", "আমার ফেসবুক একটু খুলে দাও তো", "ফেসবুক চালু কর")
+            .filter { it.contains(" ") }
+            .forEach { assertEquals(it, app, parse(it)) }
+        assertEquals(Command.OpenApp("whatsapp"), parse("whatsapp kholo"))
+        assertEquals(Command.OpenApp("facebook"), parse("facebook open koro"))
+        assertTrue(parse("তুমি কখন ঘুমাও") is Command.Chat)
+    }
+
     @Test fun alarms() {
         assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
         assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))

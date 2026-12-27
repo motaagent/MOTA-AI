@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +107,7 @@ private fun Panel(modifier: Modifier = Modifier, accent: Color = Blue, content: 
 fun MotaScreen(assistant: Assistant, host: Host) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     MaterialTheme(colorScheme = MotaColors) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -135,6 +138,7 @@ fun MotaScreen(assistant: Assistant, host: Host) {
             if (screen == Screen.HOME || screen == Screen.CHAT) {
                 InputBar(assistant, host) { screen = Screen.CHAT }
             }
+        }
         }
         assistant.pending?.let { pending ->
             AlertDialog(
@@ -178,7 +182,7 @@ private fun Home(assistant: Assistant, host: Host, modifier: Modifier, open: (Sc
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tile("✅ কাজ (${assistant.tasks.size})", Color(0xFF1DE9B6), Modifier.weight(1f)) { open(Screen.TASKS) }
-            Tile("⚙ Settings", Color(0xFFFFAB40), Modifier.weight(1f)) { open(Screen.SETTINGS) }
+            Tile("🔧 Settings", Color(0xFFFFAB40), Modifier.weight(1f)) { open(Screen.SETTINGS) }
         }
         Spacer(Modifier.height(8.dp))
         Panel(Modifier.fillMaxWidth().clickable { open(Screen.TASKS) }) {
@@ -344,6 +348,14 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier) 
         Text("অনুমতি (যেটা দরকার শুধু সেটা দিন)", color = Cyan, fontWeight = FontWeight.Bold)
         OutlinedButton(onClick = host::allowOverlay) { Text("ভাসমান আইকন ও বাইরে থেকে App খোলা") }
         OutlinedButton(onClick = host::allowPhotos) { Text("ছবি (Gallery) দেখা") }
+
+        Spacer(Modifier.height(12.dp))
+        Text("App খোলার আগে জিজ্ঞেস করবে", color = Cyan, fontWeight = FontWeight.Bold)
+        var askFirst by remember { mutableStateOf(assistant.store.askBeforeOpen) }
+        Switch(checked = askFirst, onCheckedChange = {
+            askFirst = it
+            assistant.store.askBeforeOpen = it
+        })
 
         Spacer(Modifier.height(12.dp))
         Text("শুধু \"ওই মোটা / Hey MOTA\" বললে সাড়া দেবে", color = Cyan, fontWeight = FontWeight.Bold)

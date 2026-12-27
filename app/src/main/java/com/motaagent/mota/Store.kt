@@ -31,6 +31,10 @@ class Store(context: Context) {
         get() = prefs.getBoolean("wake_word", false)
         set(value) = prefs.edit().putBoolean("wake_word", value).apply()
 
+    var askBeforeOpen: Boolean
+        get() = prefs.getBoolean("ask_before_open", false)
+        set(value) = prefs.edit().putBoolean("ask_before_open", value).apply()
+
     var memories: List<String>
         get() = readList("memories")
         set(value) = writeList("memories", value.takeLast(30))

@@ -25,12 +25,16 @@ class DeviceActions(private val context: Context) {
         "ক্রোম" to "chrome", "সেটিংস" to "settings", "ক্যালকুলেটর" to "calculator",
         "ঘড়ি" to "clock", "ম্যাপ" to "maps", "ইমো" to "imo", "টিকটক" to "tiktok",
         "ইনস্টাগ্রাম" to "instagram", "টেলিগ্রাম" to "telegram", "বিকাশ" to "bkash",
-        "নগদ" to "nagad", "প্লে স্টোর" to "play store", "জিমেইল" to "gmail"
-    ).mapKeys { CommandParser.normalize(it.key) }
+        "নগদ" to "nagad", "প্লে স্টোর" to "play store", "জিমেইল" to "gmail",
+        "ফেইসবুক" to "facebook", "হোয়াটস আপ" to "whatsapp", "ওয়াটসঅ্যাপ" to "whatsapp",
+        "ইউ টিউব" to "youtube", "সেটিং" to "settings", "ফোন" to "phone", "কন্টাক্ট" to "contacts",
+        "মেসেজ" to "messages", "ফাইল" to "files", "গুগল" to "google", "ম্যাপস" to "maps"
+    ).mapKeys { CommandParser.normalize(it.key).replace(" ", "") }
 
     /** Finds an installed app by its visible name. Returns label and launch intent. */
     fun findApp(spoken: String): Pair<String, Intent>? {
-        val wanted = (aliases[spoken] ?: spoken).replace(" ", "")
+        val joined = spoken.replace(" ", "")
+        val wanted = (aliases[joined] ?: joined).replace(" ", "")
         if (wanted.length < 2) return null
         val manager = context.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -41,9 +45,28 @@ class DeviceActions(private val context: Context) {
         val match = apps.firstOrNull { key(it.first) == wanted }
             ?: apps.firstOrNull { key(it.first).startsWith(wanted) }
             ?: apps.firstOrNull { key(it.first).contains(wanted) }
+            // Allow one or two misheard letters in longer names.
+            ?: apps.filter { wanted.length >= 5 }
+                .map { it to distance(key(it.first), wanted) }
+                .filter { it.second <= wanted.length / 4 }
+                .minByOrNull { it.second }?.first
             ?: return null
         val intent = manager.getLaunchIntentForPackage(match.second) ?: return null
         return match.first to intent
+    }
+
+    private fun distance(a: String, b: String): Int {
+        var row = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val next = IntArray(b.length + 1)
+            next[0] = i
+            for (j in 1..b.length) {
+                val change = row[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+                next[j] = minOf(change, row[j] + 1, next[j - 1] + 1)
+            }
+            row = next
+        }
+        return row[b.length]
     }
 
     fun open(intent: Intent) = start(intent)
