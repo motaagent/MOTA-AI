@@ -406,10 +406,10 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier) 
     var saved by remember { mutableStateOf("") }
     var askFirst by remember { mutableStateOf(assistant.store.askBeforeOpen) }
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Section("AI (Gemini)")
+        Section("AI (Groq বা Gemini)")
         Text(
-            "Key শুধু এই ফোনে থাকে। বিনামূল্যের Tier-এ আপনার কথা, ছবি, ফাইল ও Memory Google দেখতে ও ব্যবহার " +
-                "করতে পারে, তাই গোপন কিছু বলবেন না।",
+            "gsk_ দিয়ে শুরু হলে Groq, নাহলে Gemini ব্যবহার হবে। Key এই ফোনে রাখা হয়। আপনার কথা, ছবি, ফাইল ও " +
+                "Memory ওই কোম্পানির সার্ভারে যায়, তাই গোপন কিছু বলবেন না।",
             fontSize = 13.sp, color = Soft
         )
         OutlinedTextField(
@@ -418,7 +418,7 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier) 
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = model, onValueChange = { model = it }, label = { Text("Model") },
+            value = model, onValueChange = { model = it }, label = { Text("Gemini Model (Groq-এ লাগে না)") },
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = {

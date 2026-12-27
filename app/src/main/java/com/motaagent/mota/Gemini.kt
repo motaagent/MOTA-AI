@@ -24,6 +24,20 @@ object Gemini {
         history: List<Message>,
         memories: List<String> = emptyList(),
         files: List<Attachment> = emptyList()
+    ): Result<String> =
+        if (apiKey.startsWith("gsk_")) Groq.reply(apiKey, persona(memories), history, files)
+        else gemini(apiKey, model, history, memories, files)
+
+    private fun persona(memories: List<String>) =
+        if (memories.isEmpty()) PERSONA
+        else PERSONA + " Facts the user asked you to remember: " + memories.joinToString("; ")
+
+    private fun gemini(
+        apiKey: String,
+        model: String,
+        history: List<Message>,
+        memories: List<String>,
+        files: List<Attachment>
     ): Result<String> = runCatching {
         val contents = JSONArray()
         history.filter { it.ai }.takeLast(30).dropWhile { !it.fromUser }.forEach {
@@ -40,10 +54,8 @@ object Gemini {
                 parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", it.mime).put("data", it.base64)))
             }
         }
-        val persona = if (memories.isEmpty()) PERSONA
-        else PERSONA + " Facts the user asked you to remember: " + memories.joinToString("; ")
         val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", persona))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", persona(memories)))))
             .put("contents", contents)
 
         val name = URLEncoder.encode(model, "UTF-8")
