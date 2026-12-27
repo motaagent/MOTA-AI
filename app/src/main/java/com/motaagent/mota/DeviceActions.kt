@@ -112,6 +112,15 @@ class DeviceActions(private val context: Context) {
         )
     )
 
+    fun navigate(place: String) =
+        start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))))
+
+    fun canReadPhotos(): Boolean {
+        val permission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES
+        else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        return context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
     /** Only fills in the dialer; the user presses the call button. */
     fun dial(number: String) = start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))))
 }

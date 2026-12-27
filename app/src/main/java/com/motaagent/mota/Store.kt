@@ -31,6 +31,22 @@ class Store(context: Context) {
         get() = prefs.getBoolean("wake_word", false)
         set(value) = prefs.edit().putBoolean("wake_word", value).apply()
 
+    var memories: List<String>
+        get() = readList("memories")
+        set(value) = writeList("memories", value.takeLast(30))
+
+    var tasks: List<String>
+        get() = readList("tasks")
+        set(value) = writeList("tasks", value.takeLast(30))
+
+    private fun readList(name: String): List<String> = runCatching {
+        val array = JSONArray(prefs.getString(name, "[]"))
+        List(array.length()) { array.getString(it) }
+    }.getOrDefault(emptyList())
+
+    private fun writeList(name: String, value: List<String>) =
+        prefs.edit().putString(name, JSONArray(value).toString()).apply()
+
     fun loadHistory(): List<Message> = runCatching {
         val array = JSONArray(prefs.getString("history", "[]"))
         List(array.length()) { i ->

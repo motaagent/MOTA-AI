@@ -19,6 +19,21 @@ class CommandParserTest {
         assertEquals(Command.Time, parse("ekhon koyta baje"))
     }
 
+    @Test fun assistantControls() {
+        assertEquals(Command.Sleep, parse("তুমি অফ হয়ে যাও"))
+        assertEquals(Command.Wake, parse("অন হয়ে যাও"))
+        assertEquals(Command.ReadMessages, parse("মেসেজ পড়ো"))
+        assertEquals(Command.Reply("i am coming"), parse("reply I am coming"))
+        assertEquals(Command.Reply(""), parse("রিপ্লাই লিখে দাও"))
+        assertEquals(Command.LastPhoto, parse("আমার শেষ ছবি দেখো"))
+        assertEquals(Command.AddTask("buy rice"), parse("add task buy rice"))
+        assertEquals(Command.Remember("my name is rana"), parse("remember that my name is Rana"))
+        assertEquals(Command.Navigate(CommandParser.normalize("কক্সবাজার")), parse("কক্সবাজার যাওয়ার রাস্তা দেখাও"))
+        assertEquals(true, CommandParser.yesNo("হ্যাঁ"))
+        assertEquals(false, CommandParser.yesNo("না থাক"))
+        assertNull(CommandParser.yesNo("কয়টা বাজে"))
+    }
+
     @Test fun alarms() {
         assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
         assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))

@@ -12,9 +12,16 @@ object Gemini {
         "You are MOTA (মোটা), a friendly personal voice assistant. Your name is always MOTA; " +
             "never introduce yourself by any other name. Reply mainly in Bengali, or in English " +
             "when the user writes English. Keep answers short and easy to speak aloud, " +
-            "without markdown. You cannot perform phone actions from this chat, so never claim you did."
+            "without markdown. When asked to write something, write the full text. You cannot perform " +
+            "phone actions from this chat, so never claim you did."
 
-    fun reply(apiKey: String, model: String, history: List<Message>): Result<String> = runCatching {
+    fun reply(
+        apiKey: String,
+        model: String,
+        history: List<Message>,
+        memories: List<String> = emptyList(),
+        files: List<Attachment> = emptyList()
+    ): Result<String> = runCatching {
         val contents = JSONArray()
         history.filter { it.ai }.takeLast(10).dropWhile { !it.fromUser }.forEach {
             contents.put(
@@ -23,8 +30,17 @@ object Gemini {
                     .put("parts", JSONArray().put(JSONObject().put("text", it.text)))
             )
         }
+        // Chosen files go with the newest user turn only.
+        if (files.isNotEmpty() && contents.length() > 0) {
+            val parts = contents.getJSONObject(contents.length() - 1).getJSONArray("parts")
+            files.forEach {
+                parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", it.mime).put("data", it.base64)))
+            }
+        }
+        val persona = if (memories.isEmpty()) PERSONA
+        else PERSONA + " Facts the user asked you to remember: " + memories.joinToString("; ")
         val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", PERSONA))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", persona))))
             .put("contents", contents)
 
         val name = URLEncoder.encode(model, "UTF-8")

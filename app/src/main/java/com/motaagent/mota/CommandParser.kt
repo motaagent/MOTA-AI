@@ -19,6 +19,14 @@ sealed class Command {
     data class SystemSettings(val page: String) : Command()
     data class Dial(val number: String) : Command()
     data class Chat(val text: String) : Command()
+    object Sleep : Command()
+    object Wake : Command()
+    object ReadMessages : Command()
+    data class Reply(val text: String) : Command()
+    object LastPhoto : Command()
+    data class Remember(val text: String) : Command()
+    data class AddTask(val text: String) : Command()
+    data class Navigate(val place: String) : Command()
 }
 
 /** Turns what the user said (Bengali or English) into a command. Pure Kotlin, unit tested. */
@@ -62,6 +70,9 @@ object CommandParser {
         val t = normalize(input)
         val tokens = t.split(" ")
 
+        parseControl(t)?.let { return it }
+        parseNotes(t)?.let { return it }
+        parseMessages(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
         parseVolume(t)?.let { return it }
         parseTimerOrAlarm(t)?.let { return it }
@@ -85,6 +96,58 @@ object CommandParser {
             return Command.Greeting
         }
         return Command.Chat(input.trim())
+    }
+
+    private val sleepPhrases = words(
+        "অফ হয়ে যাও", "অফ হও", "বন্ধ হয়ে যাও", "চুপ থাকো", "চুপ করো", "ঘুমিয়ে পড়ো", "ঘুমাও",
+        "off hoye jao", "off hoye ja", "go to sleep", "stop listening"
+    )
+    private val wakeUpPhrases = words(
+        "অন হয়ে যাও", "অন হও", "চালু হয়ে যাও", "চালু হও", "জেগে ওঠো", "উঠে পড়ো",
+        "on hoye jao", "on hoye ja", "wake up"
+    )
+
+    private fun parseControl(t: String): Command? {
+        // Short sentences only, so that a question containing these words still reaches the AI.
+        if (t.split(" ").size > 6) return null
+        if (t.hasAny(sleepPhrases)) return Command.Sleep
+        if (t.hasAny(wakeUpPhrases)) return Command.Wake
+        return null
+    }
+
+    private fun afterAny(t: String, prefixes: List<String>): String? =
+        prefixes.firstOrNull { t == it || t.startsWith("$it ") }?.let { t.removePrefix(it).trim() }
+
+    private fun parseNotes(t: String): Command? {
+        afterAny(t, words("মনে রাখো", "মনে রাখবে", "remember that", "remember"))
+            ?.takeIf { it.isNotEmpty() }?.let { return Command.Remember(it) }
+        afterAny(t, words("কাজ যোগ করো", "টাস্ক যোগ করো", "add task", "add a task"))
+            ?.takeIf { it.isNotEmpty() }?.let { return Command.AddTask(it) }
+        if (t.hasAny(words("শেষ ছবি", "শেষ ফটো", "সর্বশেষ ছবি", "last photo", "latest photo"))) return Command.LastPhoto
+        val way = words("যাওয়ার রাস্তা দেখাও", "যাওয়ার রাস্তা", "এর রাস্তা দেখাও").firstOrNull { t.endsWith(" $it") }
+        if (way != null) return Command.Navigate(t.removeSuffix(way).trim())
+        afterAny(t, words("navigate to", "directions to"))?.takeIf { it.isNotEmpty() }?.let { return Command.Navigate(it) }
+        return null
+    }
+
+    private fun parseMessages(t: String): Command? {
+        val read = words("মেসেজ পড়ো", "মেসেজ পড়ে শোনাও", "কি মেসেজ এসেছে", "কী মেসেজ এসেছে", "read message", "read messages", "read my messages")
+        if (t in read) return Command.ReadMessages
+        if (t in words("রিপ্লাই লিখে দাও", "মেসেজের উত্তর দাও", "মেসেজের রিপ্লাই দাও", "reply to the message")) {
+            return Command.Reply("")
+        }
+        return afterAny(t, words("রিপ্লাই দাও", "রিপ্লাই করো", "উত্তর পাঠাও", "reply"))?.let { Command.Reply(it) }
+    }
+
+    /** true = yes, false = no, null = neither. Used to confirm actions by voice. */
+    fun yesNo(text: String): Boolean? {
+        val tokens = normalize(text).split(" ")
+        if (tokens.size > 4) return null
+        if (tokens.any { it in words("না", "নাহ", "বাতিল", "থাক", "no", "na", "cancel") }) return false
+        if (tokens.any { it in words("হ্যাঁ", "হ্যা", "হা", "জি", "আচ্ছা", "করো", "পাঠাও", "yes", "ok", "okay", "ha", "haa", "sure") }) {
+            return true
+        }
+        return null
     }
 
     private val offWords = words("বন্ধ", "নিভাও", "নেভাও", "off")
