@@ -40,7 +40,14 @@ object Gemini {
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
 
             val code = connection.responseCode
-            if (code != 200) error(describe(code))
+            if (code != 200) {
+                // Google's own explanation, so the owner can see why it was refused.
+                val detail = runCatching {
+                    val raw = connection.errorStream.bufferedReader().use { it.readText() }
+                    JSONObject(raw).getJSONObject("error").getString("message")
+                }.getOrDefault("").replace(apiKey, "***").take(300)
+                error(describe(code) + if (detail.isEmpty()) "" else "\nGoogle বলছে: $detail")
+            }
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val parts = json.getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")

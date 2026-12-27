@@ -17,7 +17,7 @@ class Store(context: Context) {
 
     var apiKey: String
         get() = prefs.getString("api_key", "").orEmpty()
-        set(value) = prefs.edit().putString("api_key", value.trim()).apply()
+        set(value) = prefs.edit().putString("api_key", value.filterNot { it.isWhitespace() }).apply()
 
     var model: String
         get() = prefs.getString("model", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL

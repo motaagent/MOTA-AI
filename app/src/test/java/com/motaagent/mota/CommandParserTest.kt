@@ -14,6 +14,11 @@ class CommandParserTest {
         assertEquals(Command.Date, parse("আজ কত তারিখ"))
     }
 
+    @Test fun banglish() {
+        assertEquals(Command.Identity, parse("tumi ke"))
+        assertEquals(Command.Time, parse("ekhon koyta baje"))
+    }
+
     @Test fun alarms() {
         assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
         assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))

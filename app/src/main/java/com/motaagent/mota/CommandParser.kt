@@ -72,13 +72,13 @@ object CommandParser {
         parseSearch(t)?.let { return it }
         parseOpenApp(t)?.let { return it }
 
-        if (t.hasAny(words("কয়টা বাজে", "কটা বাজে", "সময় কত", "কত বাজে", "what time is it", "what's the time", "current time"))) {
+        if (t.hasAny(words("কয়টা বাজে", "কটা বাজে", "সময় কত", "কত বাজে", "what time is it", "what's the time", "current time", "koyta baje", "koita baje"))) {
             return Command.Time
         }
         if (t.hasAny(words("কত তারিখ", "তারিখ কত", "আজ কী বার", "আজ কি বার", "what's the date", "what is the date", "today's date", "what day is it"))) {
             return Command.Date
         }
-        if (t.hasAny(words("তোমার নাম", "আপনার নাম", "তুমি কে", "আপনি কে", "your name", "who are you"))) {
+        if (t.hasAny(words("তোমার নাম", "আপনার নাম", "তুমি কে", "আপনি কে", "your name", "who are you", "tumi ke", "apni ke", "tomar nam", "apnar nam"))) {
             return Command.Identity
         }
         if (t in words("আসসালামু আলাইকুম", "আস্সালামু আলাইকুম", "সালাম", "assalamu alaikum")) {
