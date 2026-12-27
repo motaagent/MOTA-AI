@@ -67,12 +67,12 @@ class MainActivity : ComponentActivity(), Host {
         permissions.launch(wanted.toTypedArray())
     }
 
-    override fun toggleMic() = withMicrophone { assistant.setHandsFree(!assistant.handsFree) }
+    override fun toggleMic() = withMicrophone { assistant.switchHandsFree(!assistant.handsFree) }
 
     override fun toggleBackground() {
         if (assistant.background) {
             AssistantService.stop(this)
-            assistant.setBackground(false)
+            assistant.switchBackground(false)
         } else {
             withMicrophone { AssistantService.start(this) }
         }

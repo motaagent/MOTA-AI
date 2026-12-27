@@ -30,7 +30,7 @@ class AssistantService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            assistant.setBackground(false)
+            assistant.switchBackground(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -46,7 +46,7 @@ class AssistantService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        assistant.setBackground(true)
+        assistant.switchBackground(true)
         showBubble()
         return START_NOT_STICKY
     }
@@ -128,7 +128,7 @@ class AssistantService : Service() {
     override fun onDestroy() {
         bubble?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         bubble = null
-        assistant.setBackground(false)
+        assistant.switchBackground(false)
         super.onDestroy()
     }
 

@@ -97,7 +97,7 @@ class Assistant(context: Context) {
     }
 
     /** Called by the background service when it starts and stops. */
-    fun setBackground(on: Boolean) {
+    fun switchBackground(on: Boolean) {
         if (background == on) return
         background = on
         asleep = false
@@ -115,7 +115,7 @@ class Assistant(context: Context) {
     }
 
     /** One tap keeps the microphone on until the next tap. */
-    fun setHandsFree(on: Boolean) {
+    fun switchHandsFree(on: Boolean) {
         handsFree = on
         asleep = false
         failures = 0
