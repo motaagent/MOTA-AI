@@ -147,8 +147,8 @@ object CommandParser {
     fun yesNo(text: String): Boolean? {
         val tokens = normalize(text).split(" ")
         if (tokens.size > 4) return null
-        if (tokens.any { it in words("না", "নাহ", "বাতিল", "থাক", "no", "na", "cancel") }) return false
-        if (tokens.any { it in words("হ্যাঁ", "হ্যা", "হা", "জি", "আচ্ছা", "করো", "পাঠাও", "yes", "ok", "okay", "ha", "haa", "sure") }) {
+        if (tokens.any { it in words("না", "নাহ", "বাতিল", "থাক", "no", "na", "cancel", "नहीं", "ना", "نہیں", "نہ") }) return false
+        if (tokens.any { it in words("হ্যাঁ", "হ্যা", "হা", "জি", "আচ্ছা", "করো", "পাঠাও", "yes", "ok", "okay", "ha", "haa", "sure", "हाँ", "हां", "जी", "ہاں", "جی") }) {
             return true
         }
         return null

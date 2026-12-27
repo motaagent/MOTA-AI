@@ -20,13 +20,46 @@ class Store(context: Context) {
         get() = prefs.getString("voice_name", null)
         set(value) = prefs.edit().putString("voice_name", value).apply()
 
-    var apiKey: String
-        get() = prefs.getString("api_key", "").orEmpty()
-        set(value) = prefs.edit().putString("api_key", value.filterNot { it.isWhitespace() }).apply()
+    /** Saved keys, tried from top to bottom. They stay in the app's private storage. */
+    var accounts: List<Account>
+        get() = runCatching {
+            val array = JSONArray(prefs.getString("accounts", "[]"))
+            List(array.length()) {
+                val o = array.getJSONObject(it)
+                Account(
+                    o.getString("name"), o.getString("company"), o.getString("key"),
+                    o.getString("url"), o.getString("model"), o.getString("image")
+                )
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val array = JSONArray()
+            value.forEach {
+                array.put(
+                    JSONObject().put("name", it.name).put("company", it.company).put("key", it.key)
+                        .put("url", it.url).put("model", it.model).put("image", it.imageModel)
+                )
+            }
+            prefs.edit().putString("accounts", array.toString()).apply()
+        }
 
-    var model: String
-        get() = prefs.getString("model", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
-        set(value) = prefs.edit().putString("model", value.trim()).apply()
+    /** Moves a key saved by an older version into the list. */
+    fun migrateKey() {
+        val key = prefs.getString("api_key", "").orEmpty()
+        if (key.isEmpty()) return
+        Ai.detect(key)?.takeIf { it.model.isNotEmpty() }?.let {
+            accounts = accounts + Account(it.company, it.company, key, it.url, it.model, it.imageModel)
+        }
+        prefs.edit().remove("api_key").apply()
+    }
+
+    var colors: List<Int>
+        get() = Ui.defaults.indices.map { prefs.getInt("color$it", Ui.defaults[it]) }
+        set(value) {
+            val edit = prefs.edit()
+            value.forEachIndexed { index, color -> edit.putInt("color$index", color) }
+            edit.apply()
+        }
 
     var language: String
         get() = prefs.getString("language", "bn-BD")!!
@@ -40,21 +73,9 @@ class Store(context: Context) {
         get() = prefs.getBoolean("ask_before_open", false)
         set(value) = prefs.edit().putBoolean("ask_before_open", value).apply()
 
-    var serverUrl: String
-        get() = prefs.getString("server_url", "").orEmpty()
-        set(value) = prefs.edit().putString("server_url", value.filterNot { it.isWhitespace() }).apply()
-
-    var serverModel: String
-        get() = prefs.getString("server_model", "").orEmpty()
-        set(value) = prefs.edit().putString("server_model", value.trim()).apply()
-
     var english: Boolean
         get() = prefs.getBoolean("english", false)
         set(value) = prefs.edit().putBoolean("english", value).apply()
-
-    var accent: Int
-        get() = prefs.getInt("accent", 0)
-        set(value) = prefs.edit().putInt("accent", value).apply()
 
     var memories: List<String>
         get() = readList("memories")
@@ -89,7 +110,6 @@ class Store(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         const val MAX_HISTORY = 100
     }
 }

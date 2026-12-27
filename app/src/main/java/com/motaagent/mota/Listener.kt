@@ -11,7 +11,7 @@ import android.speech.SpeechRecognizer
 
 /**
  * Wraps the phone's speech recogniser. Use from the main thread only.
- * The recogniser is reused between sentences so that less speech is lost while restarting.
+ * Each sentence gets a fresh recogniser, because reused ones stop hearing on some phones.
  */
 class Listener(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
@@ -60,7 +60,7 @@ class Listener(private val context: Context) {
             override fun onResults(results: Bundle?) {
                 if (mine != session) return
                 unwatch()
-                active = false
+                destroy()
                 val all = guesses(results).ifEmpty { listOf(partial).filter { it.isNotBlank() } }
                 if (all.isEmpty()) onError(SpeechRecognizer.ERROR_NO_MATCH) else onText(all)
             }
@@ -105,18 +105,13 @@ class Listener(private val context: Context) {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                // Give the speaker time to pause inside a sentence.
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         )
     }
 
     fun cancel() {
-        unwatch()
-        session++
         if (active) recognizer?.cancel()
-        active = false
+        destroy()
     }
 
     fun destroy() {

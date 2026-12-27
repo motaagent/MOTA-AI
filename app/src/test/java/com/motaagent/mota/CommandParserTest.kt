@@ -57,6 +57,14 @@ class CommandParserTest {
         assertEquals(Command.LastPhoto, parse("স্ক্রিনশট দেখো"))
     }
 
+    @Test fun apiKeys() {
+        assertEquals("Groq", Ai.detect("gsk_example")?.company)
+        assertEquals("Gemini", Ai.detect("AIzaExample")?.company)
+        assertEquals("OpenRouter", Ai.detect("sk-or-example")?.company)
+        // An unknown key must not be sent to a guessed company.
+        assertNull(Ai.detect("sk-example"))
+    }
+
     @Test fun alarms() {
         assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
         assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))

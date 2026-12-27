@@ -35,13 +35,13 @@ class Speaker(
     private fun setUp(result: Int) {
         val engine = tts
         if (result != TextToSpeech.SUCCESS || engine == null) {
-            onProblem("ফোনের Text-to-Speech চালু করা যায়নি।")
+            onProblem(tr("ফোনের কথা বলার ইঞ্জিন চালু করা যায়নি।", "Text-to-speech could not start."))
             return
         }
         val locale = listOf(Locale("bn", "BD"), Locale("bn", "IN"))
             .firstOrNull { engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
         if (locale == null) {
-            onProblem("ফোনে বাংলা কণ্ঠ পাওয়া যায়নি।")
+            onProblem(tr("ফোনে বাংলা কণ্ঠ পাওয়া যায়নি।", "No Bengali voice on this phone."))
             return
         }
         engine.language = locale
@@ -77,13 +77,23 @@ class Speaker(
     fun speak(text: String): Boolean {
         if (!ready) return false
         utterance++
-        // Text without Bengali letters is read with an English voice.
+        // Choose the voice language from the letters in the text.
         tts?.let { engine ->
-            if (text.none { it in '\u0980'..'\u09FF' }) {
-                engine.language = Locale.US
-            } else if (engine.voice?.locale?.language != "bn") {
-                engine.language = Locale("bn", "BD")
-                (voices.firstOrNull { it.name == store.voiceName } ?: voices.firstOrNull())?.let { engine.voice = it }
+            val locale = when {
+                text.any { it in '\u0980'..'\u09FF' } -> Locale("bn", "BD")
+                text.any { it in '\u0900'..'\u097F' } -> Locale("hi", "IN")
+                text.any { it in '\u0600'..'\u06FF' } -> Locale("ur", "PK")
+                else -> Locale.US
+            }
+            if (engine.voice?.locale?.language != locale.language) {
+                if (engine.isLanguageAvailable(locale) < TextToSpeech.LANG_AVAILABLE) {
+                    onProblem(tr("এই ভাষার কণ্ঠ ফোনে নেই: ", "No voice on this phone for ") + locale.displayLanguage)
+                    return false
+                }
+                engine.language = locale
+                if (locale.language == "bn") {
+                    (voices.firstOrNull { it.name == store.voiceName } ?: voices.firstOrNull())?.let { engine.voice = it }
+                }
             }
         }
         return tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, utterance.toString()) == TextToSpeech.SUCCESS
@@ -91,7 +101,7 @@ class Speaker(
 
     fun nextVoice(): String {
         val engine = tts ?: return ""
-        if (voices.size < 2) return "এই ফোনে আর কোনো বাংলা কণ্ঠ নেই।"
+        if (voices.size < 2) return tr("এই ফোনে আর কোনো বাংলা কণ্ঠ নেই।", "No other Bengali voice on this phone.")
         val current = voices.indexOfFirst { it.name == engine.voice?.name }
         val voice = voices[(current + 1) % voices.size]
         engine.voice = voice
@@ -103,8 +113,8 @@ class Speaker(
         val voice = tts?.voice ?: return ""
         val index = voices.indexOfFirst { it.name == voice.name }
         if (index < 0) return ""
-        val net = if (voice.isNetworkConnectionRequired) " (ইন্টারনেট লাগবে)" else ""
-        return "কণ্ঠ নম্বর ${numbers[index]}$net"
+        val net = if (voice.isNetworkConnectionRequired) tr(" (ইন্টারনেট লাগবে)", " (needs internet)") else ""
+        return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + net
     }
 
     fun stop() {

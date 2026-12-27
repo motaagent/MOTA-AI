@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -44,7 +43,7 @@ class AssistantService : Service() {
             }
         }.isSuccess
         if (!started) {
-            assistant.status = "ব্যাকগ্রাউন্ড চালু করা গেল না।"
+            assistant.status = tr("ব্যাকগ্রাউন্ড চালু করা গেল না।", "Could not start in the background.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -67,7 +66,7 @@ class AssistantService : Service() {
         )
         return Notification.Builder(this, "mota")
             .setSmallIcon(R.drawable.ic_foreground)
-            .setContentTitle(tr("MOTA শুনছে", "MOTA is listening"))
+            .setContentTitle(tr("মোটা শুনছে", "MOTA is listening"))
             .setContentText(tr("বন্ধ করতে নিচের বোতাম চাপুন", "Use the button below to stop"))
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, tr("বন্ধ করো", "Stop"), stop).build())
@@ -87,18 +86,16 @@ class AssistantService : Service() {
         val view = panel ?: TextView(this).apply {
             textSize = 15f
             maxLines = 4
-            setTextColor(Color.WHITE)
             val pad = (14 * density).toInt()
             setPadding(pad, pad, pad, pad)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#F22B1F6B"), Color.parseColor("#F2102A5C"))
-            ).apply {
-                cornerRadius = 24 * density
-                setStroke((2 * density).toInt(), Color.parseColor("#5AD1FF"))
-            }
         }
-        view.text = "✨ MOTA\n$text"
+        view.setTextColor(Ui.colors[3])
+        view.background = GradientDrawable().apply {
+            setColor(Ui.colors[0])
+            cornerRadius = 24 * density
+            setStroke((2 * density).toInt(), Ui.colors[1])
+        }
+        view.text = tr("✨ মোটা", "✨ MOTA") + "\n$text"
         if (panel == null) {
             val params = WindowManager.LayoutParams(
                 (250 * density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
@@ -142,11 +139,11 @@ class AssistantService : Service() {
             text = "M"
             textSize = 22f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(Ui.colors[2])
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1A3AD6"))
-                setStroke(4, Color.parseColor("#00E5FF"))
+                setColor(Ui.colors[1])
+                setStroke(4, Ui.colors[2])
             }
         }
         var downX = 0f

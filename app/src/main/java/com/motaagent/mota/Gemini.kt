@@ -10,31 +10,26 @@ import java.net.URLEncoder
 object Gemini {
     private const val PERSONA =
         "You are MOTA (মোটা), the user's personal voice assistant who talks like a close, caring friend: " +
-            "warm, natural, informal but respectful Bengali. You are an AI and say so if asked. Your name is always MOTA; " +
-            "never introduce yourself by any other name. Reply mainly in Bengali, or in English " +
-            "when the user writes English. Keep answers short and easy to speak aloud, " +
+            "warm, natural, informal but respectful. You are an AI and say so if asked. Your name is always MOTA; " +
+            "never introduce yourself by any other name. " +
+            "Keep answers short and easy to speak aloud, " +
             "without markdown. When asked to write something, write the full text. When the user tells a new lasting fact about " +
             "themselves (name, likes, family, plans), add a last line 'MEMORY: <the fact>'. Never save passwords, " +
             "PINs, codes or card numbers. You cannot perform " +
             "phone actions from this chat, so never claim you did."
 
-    fun reply(
-        apiKey: String,
-        model: String,
-        history: List<Message>,
-        memories: List<String> = emptyList(),
-        files: List<Attachment> = emptyList()
-    ): Result<String> =
-        AiServer.forKey(apiKey)
-            ?.let { OpenAiCompatible.reply(it, apiKey, persona(memories), history, files) }
-            ?: gemini(apiKey, model, history, memories, files)
-
-    private fun persona(memories: List<String>) =
-        PERSONA +
-            (if (Ui.english) " The user chose English: always reply in English." else "") +
+    fun persona(memories: List<String>) =
+        PERSONA + " Always reply in ${Talk.current.english}, whatever was said before." +
             (if (memories.isEmpty()) "" else " Facts the user asked you to remember: " + memories.joinToString("; "))
 
-    private fun gemini(
+    fun reply(
+        account: Account,
+        history: List<Message>,
+        memories: List<String>,
+        files: List<Attachment>
+    ): String = request(account.key, account.model, history, memories, files).getOrThrow()
+
+    private fun request(
         apiKey: String,
         model: String,
         history: List<Message>,
@@ -72,15 +67,7 @@ object Gemini {
             connection.setRequestProperty("x-goog-api-key", apiKey)
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
 
-            val code = connection.responseCode
-            if (code != 200) {
-                // Google's own explanation, so the owner can see why it was refused.
-                val detail = runCatching {
-                    val raw = connection.errorStream.bufferedReader().use { it.readText() }
-                    JSONObject(raw).getJSONObject("error").getString("message")
-                }.getOrDefault("").replace(apiKey, "***").take(300)
-                error(describe(code) + if (detail.isEmpty()) "" else "\nGoogle বলছে: $detail")
-            }
+            if (connection.responseCode != 200) throw connection.failure("Gemini", apiKey)
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val parts = json.getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")
@@ -90,17 +77,10 @@ object Gemini {
                 .joinToString("") { it.optString("text") }
                 .replace("*", "")
                 .trim()
-            if (text.isEmpty()) error("AI কোনো উত্তর দেয়নি।")
+            if (text.isEmpty()) error(tr("এআই কোনো উত্তর দেয়নি।", "The AI gave no answer."))
             text
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun describe(code: Int) = when (code) {
-        400, 401, 403 -> "API Key ঠিক নেই বা অনুমতি নেই (কোড $code)। Settings দেখুন।"
-        404 -> "এই AI Model পাওয়া যায়নি (কোড 404)। Settings-এ Model-এর নাম দেখুন।"
-        429 -> "বিনামূল্যের সীমা আপাতত শেষ। কিছুক্ষণ পরে চেষ্টা করুন।"
-        else -> "AI সার্ভারে সমস্যা (কোড $code)।"
     }
 }

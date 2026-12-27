@@ -18,7 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -97,7 +99,7 @@ fun VideoOrb(mode: Mode, size: Dp, background: Color) {
         value
     }
     val holder = remember { arrayOfNulls<OrbPlayer>(1) }
-    Box(Modifier.size(size).graphicsLayer { scaleX = pulse; scaleY = pulse }) {
+    Box(Modifier.size(size).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape)) {
         AndroidView(
             factory = { context ->
                 TextureView(context).also { view ->

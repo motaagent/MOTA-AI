@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,9 +15,11 @@ import java.util.Date
 import java.util.Locale
 
 val INTRO: String
-    get() = tr(
+    get() = say4(
         "আসসালামু আলাইকুম! আমি মোটা। আপনাকে কীভাবে সাহায্য করতে পারি?",
-        "Assalamu alaikum! I am MOTA. How can I help you?"
+        "Assalamu alaikum! I am MOTA. How can I help you?",
+        "अस्सलामु अलैकुम! मैं मोटा हूँ। मैं आपकी क्या मदद कर सकता हूँ?",
+        "السلام علیکم! میں موٹا ہوں۔ میں آپ کی کیا مدد کر سکتا ہوں؟"
     )
 
 enum class Mode { IDLE, LISTENING, THINKING, SPEAKING }
@@ -31,9 +34,9 @@ class Assistant(context: Context) {
 
     init {
         Ui.english = store.english
-        Ui.accent = store.accent
-        AiServer.url = store.serverUrl
-        AiServer.model = store.serverModel
+        Ui.colors = store.colors
+        Talk.current = Talk.values().firstOrNull { it.code == store.language } ?: Talk.BENGALI
+        store.migrateKey()
     }
     private val actions = DeviceActions(context)
     private val listener = Listener(context)
@@ -46,7 +49,17 @@ class Assistant(context: Context) {
         private set
     var pending by mutableStateOf<Pending?>(null)
         private set
-    var language by mutableStateOf(store.language)
+    var talk by mutableStateOf(Talk.current)
+        private set
+    var accounts by mutableStateOf(store.accounts)
+        private set
+    /** True while a new key is being tested. */
+    var testing by mutableStateOf(false)
+        private set
+    var keyMessage by mutableStateOf("")
+        private set
+    /** The last thing heard, or why it was not used; stays visible. */
+    var note by mutableStateOf("")
         private set
     var wakeWord by mutableStateOf(store.wakeWord)
         private set
@@ -74,6 +87,7 @@ class Assistant(context: Context) {
     private var introduced = false
     private var requestId = 0
     private var failures = 0
+    private var awakeUntil = 0L
 
     val speaker: Speaker = Speaker(
         context,
@@ -91,6 +105,8 @@ class Assistant(context: Context) {
                 mode = Mode.SPEAKING
             } else if (!speaking && mode == Mode.SPEAKING) {
                 mode = Mode.IDLE
+                // The follow-up time starts when MOTA finishes talking.
+                if (awakeUntil > 0) stayAwake()
                 scheduleListen()
             }
         }
@@ -143,7 +159,7 @@ class Assistant(context: Context) {
             listenOnce()
         } else {
             stopListening()
-            status = tr("Mic বন্ধ।", "Mic off.")
+            status = tr("মাইক বন্ধ।", "Mic off.")
         }
     }
 
@@ -159,30 +175,84 @@ class Assistant(context: Context) {
         if (mode == Mode.LISTENING) mode = Mode.IDLE
     }
 
-    fun changeLanguage() {
-        language = if (language == "bn-BD") "en-US" else "bn-BD"
-        store.language = language
+    fun changeTalk(next: Talk) {
+        talk = next
+        Talk.current = next
+        store.language = next.code
+        speaker.stop()
+        if (mode == Mode.SPEAKING) mode = Mode.IDLE
         if (handsFree) {
             stopListening()
             scheduleListen()
         }
     }
 
+    /** Changes only the words on screen, not the language of the conversation. */
     fun changeUiLanguage(english: Boolean) {
         Ui.english = english
         store.english = english
         status = ""
-        language = if (english) "en-US" else "bn-BD"
-        store.language = language
-        if (handsFree) {
-            stopListening()
-            scheduleListen()
-        }
+        note = ""
+        keyMessage = ""
     }
 
-    fun changeAccent(index: Int) {
-        Ui.accent = index
-        store.accent = index
+    fun changeColor(part: Int, argb: Int) {
+        Ui.colors = Ui.colors.toMutableList().also { it[part] = argb }
+        store.colors = Ui.colors
+    }
+
+    fun resetColors() {
+        Ui.colors = Ui.defaults
+        store.colors = Ui.colors
+    }
+
+    /** Saves a key only after it has answered a test message. */
+    fun addKey(name: String, key: String, address: String, onSaved: () -> Unit) {
+        val clean = key.filterNot { it.isWhitespace() }
+        if (clean.isEmpty() || testing) return
+        if (accounts.any { it.key == clean }) {
+            keyMessage = tr("এই কী আগেই যোগ করা আছে।", "This key is already saved.")
+            return
+        }
+        testing = true
+        keyMessage = tr("কী পরীক্ষা করছি...", "Testing the key...")
+        Thread {
+            val result = Ai.connect(name.trim(), clean, address)
+            main.post {
+                testing = false
+                result.fold(
+                    onSuccess = {
+                        saveAccounts(accounts + it)
+                        keyMessage = tr("✓ কাজ করছে, সেভ হলো।", "✓ It works. Saved.")
+                        onSaved()
+                    },
+                    onFailure = {
+                        keyMessage = if (it is IllegalStateException) it.message.orEmpty()
+                        else tr("যোগাযোগ করা যায়নি। ইন্টারনেট ও ঠিকানা দেখুন।", "Could not connect. Check internet and address.")
+                    }
+                )
+            }
+        }.start()
+    }
+
+    private fun saveAccounts(list: List<Account>) {
+        accounts = list
+        store.accounts = list
+    }
+
+    fun moveKey(index: Int, step: Int) {
+        val target = index + step
+        if (index !in accounts.indices || target !in accounts.indices) return
+        saveAccounts(accounts.toMutableList().also { it.add(target, it.removeAt(index)) })
+    }
+
+    fun removeKey(index: Int) {
+        saveAccounts(accounts.filterIndexed { i, _ -> i != index })
+        keyMessage = tr("কী সরানো হলো।", "Key removed.")
+    }
+
+    private fun stayAwake() {
+        awakeUntil = SystemClock.elapsedRealtime() + 40000
     }
 
     fun changeWakeWord(on: Boolean) {
@@ -210,7 +280,7 @@ class Assistant(context: Context) {
     fun attach(uris: List<Uri>) {
         val read = uris.take(4).map { Attachments.read(app, it) }
         attachments = (attachments + read.filterNotNull()).take(4)
-        if (read.any { it == null }) status = tr("কিছু File নেওয়া যায়নি (ছবি, PDF বা লেখা, ৪ MB-র মধ্যে দিন)।", "Some files could not be added (photo, PDF or text, up to 4 MB).")
+        if (read.any { it == null }) status = tr("কিছু ফাইল নেওয়া যায়নি (ছবি, পিডিএফ বা লেখা, ৪ এমবি-র মধ্যে দিন)।", "Some files could not be added (photo, PDF or text, up to 4 MB).")
     }
 
     fun clearAttachments() {
@@ -228,13 +298,13 @@ class Assistant(context: Context) {
         if (mode == Mode.SPEAKING || mode == Mode.THINKING) return
         if (!listener.available()) {
             handsFree = false
-            status = tr("এই ফোনে Speech Recognition পাওয়া যায়নি। Google App চালু আছে কি দেখুন।", "Speech recognition is not available. Check that the Google app is enabled.")
+            status = tr("এই ফোনে কথা শোনার ব্যবস্থা পাওয়া যায়নি। গুগল অ্যাপ চালু আছে কি দেখুন।", "Speech recognition is not available. Check that the Google app is enabled.")
             return
         }
         mode = Mode.LISTENING
         status = tr("মাইক প্রস্তুত হচ্ছে...", "Getting the mic ready...")
         listener.listen(
-            language,
+            talk.code,
             onReady = {
                 status = if (asleep) tr("ঘুমিয়ে আছি। বলুন \"অন হয়ে যাও\"", "Sleeping. Say \"wake up\"")
                 else tr("🟢 এখন বলুন", "🟢 Speak now")
@@ -248,11 +318,14 @@ class Assistant(context: Context) {
             },
             onError = { error ->
                 mode = Mode.IDLE
+                if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    note = tr("মাইক সমস্যা, কোড $error", "Mic problem, code $error")
+                }
                 val silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                 failures = if (silent) 0 else failures + 1
                 if (failures >= 8) {
                     handsFree = false
-                    status = tr("কথা শোনা যাচ্ছে না (কোড $error)। Mic বন্ধ করলাম।", "Cannot hear (code $error). Mic turned off.")
+                    status = tr("কথা শোনা যাচ্ছে না (কোড $error)। মাইক বন্ধ করলাম।", "Cannot hear (code $error). Mic turned off.")
                 } else {
                     scheduleListen(if (silent) 300 else 2000)
                 }
@@ -265,16 +338,25 @@ class Assistant(context: Context) {
         val heard = guesses.firstOrNull {
             CommandParser.parse(CommandParser.afterWakeWord(it) ?: it) !is Command.Chat
         } ?: guesses.first()
-        status = tr("শুনলাম: ", "Heard: ") + heard
+        note = tr("শুনলাম: ", "Heard: ") + heard
         val afterWake = CommandParser.afterWakeWord(heard)
         val said = afterWake?.takeIf { it.isNotEmpty() } ?: heard
         val command = CommandParser.parse(said)
-        if (!asleep && (afterWake != null || !wakeWord)) onNotice?.invoke(heard)
+        // After the wake word, follow-up sentences do not need it again for a while.
+        val awake = !wakeWord || afterWake != null || pending != null || SystemClock.elapsedRealtime() < awakeUntil
+        if (!asleep && awake) {
+            stayAwake()
+            onNotice?.invoke(heard)
+        }
         when {
             asleep -> if (command is Command.Wake) handle(said) else scheduleListen()
             pending != null && CommandParser.yesNo(said) != null -> confirm(CommandParser.yesNo(said) == true)
-            wakeWord && afterWake == null && command !is Command.Sleep -> scheduleListen()
-            afterWake != null && afterWake.isEmpty() -> answer(tr("জি, বলুন।", "Yes, tell me."))
+            !awake && command !is Command.Sleep -> {
+                note = tr("\"হে মোটা\" না বলায় ধরিনি: ", "Ignored without \"Hey MOTA\": ") + heard
+                scheduleListen()
+            }
+            afterWake != null && afterWake.isEmpty() ->
+                answer(say4("জি, বলুন।", "Yes, tell me.", "जी, बोलिए।", "جی، بتائیے۔"))
             else -> handle(said)
         }
     }
@@ -294,37 +376,37 @@ class Assistant(context: Context) {
         }
         add(Message(true, text))
         when (command) {
-            Command.Time -> answer(tr("এখন সময় " + now("h:mm a") + "।", "It is " + now("h:mm a") + "."))
-            Command.Date -> answer(tr("আজ " + now("EEEE, d MMMM yyyy") + "।", "Today is " + now("EEEE, d MMMM yyyy") + "."))
-            Command.Greeting -> answer(tr("ওয়ালাইকুম আসসালাম! কীভাবে সাহায্য করতে পারি?", "Walaikum assalam! How can I help?"))
-            Command.Identity -> answer(tr("আমি মোটা, আপনার ব্যক্তিগত সহকারী।", "I am MOTA, your personal assistant."))
-            is Command.Torch -> done(actions.torch(command.on), if (command.on) tr("টর্চ জ্বালালাম।", "Torch on.") else tr("টর্চ বন্ধ করলাম।", "Torch off."))
-            is Command.Volume -> done(actions.volume(command.up), if (command.up) tr("ভলিউম বাড়ালাম।", "Volume up.") else tr("ভলিউম কমালাম।", "Volume down."))
+            Command.Time -> answer(say4("এখন সময় " + now("h:mm a") + "।", "It is " + now("h:mm a") + ".", "अभी समय है " + now("h:mm a") + "।", "ابھی وقت ہے " + now("h:mm a") + "۔"))
+            Command.Date -> answer(say4("আজ " + now("EEEE, d MMMM yyyy") + "।", "Today is " + now("EEEE, d MMMM yyyy") + ".", "आज " + now("EEEE, d MMMM yyyy") + " है।", "آج " + now("EEEE, d MMMM yyyy") + " ہے۔"))
+            Command.Greeting -> answer(say4("ওয়ালাইকুম আসসালাম! কীভাবে সাহায্য করতে পারি?", "Walaikum assalam! How can I help?", "वालेकुम अस्सलाम! मैं क्या मदद करूँ?", "وعلیکم السلام! میں کیا مدد کروں؟"))
+            Command.Identity -> answer(say4("আমি মোটা, আপনার ব্যক্তিগত সহকারী।", "I am MOTA, your personal assistant.", "मैं मोटा हूँ, आपका निजी सहायक।", "میں موٹا ہوں، آپ کا ذاتی معاون۔"))
+            is Command.Torch -> done(actions.torch(command.on), if (command.on) say4("টর্চ জ্বালালাম।", "Torch on.", "टॉर्च चालू।", "ٹارچ آن۔") else say4("টর্চ বন্ধ করলাম।", "Torch off.", "टॉर्च बंद।", "ٹارچ بند۔"))
+            is Command.Volume -> done(actions.volume(command.up), if (command.up) say4("ভলিউম বাড়ালাম।", "Volume up.", "आवाज़ बढ़ा दी।", "آواز بڑھا دی۔") else say4("ভলিউম কমালাম।", "Volume down.", "आवाज़ कम कर दी।", "آواز کم کر دی۔"))
             is Command.YouTube -> openNow(tr("ইউটিউব", "YouTube")) { actions.youtube(command.query) }
             is Command.Search -> openNow(tr("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
             is Command.OpenApp -> {
                 val app = actions.findApp(command.name)
-                if (app == null) answer(tr("\"${command.name}\" নামে কোনো App পাইনি।", "I found no app named \"${command.name}\"."))
-                else if (store.askBeforeOpen) ask(tr("${app.first} খুলব?", "Open ${app.first}?")) { actions.open(app.second) }
+                if (app == null) answer(say4("\"${command.name}\" নামে কোনো অ্যাপ পাইনি।", "I found no app named \"${command.name}\".", "\"${command.name}\" नाम का कोई ऐप नहीं मिला।", "\"${command.name}\" نام کی کوئی ایپ نہیں ملی۔"))
+                else if (store.askBeforeOpen) ask(say4("${app.first} খুলব?", "Open ${app.first}?", "${app.first} खोलूँ?", "${app.first} کھولوں؟")) { actions.open(app.second) }
                 else openNow(app.first) { actions.open(app.second) }
             }
             is Command.Alarm -> {
                 val set = Alarms.set(app, command.hour, command.minute, "")
                 val at = clock(command.hour, command.minute)
-                done(set, tr("$at-এ অ্যালার্ম দিলাম। তখন আমি ডেকে দেব।", "Alarm set for $at. I will call you."))
+                done(set, say4("$at-এ অ্যালার্ম দিলাম। তখন আমি ডেকে দেব।", "Alarm set for $at. I will call you.", "$at का अलार्म लगा दिया।", "$at کا الارم لگا دیا۔"))
             }
             Command.CancelAlarm -> {
                 RingService.stop(app)
                 Alarms.cancelAll(app)
-                answer(tr("অ্যালার্ম বন্ধ করলাম।", "Alarms turned off."))
+                answer(say4("অ্যালার্ম বন্ধ করলাম।", "Alarms turned off.", "अलार्म बंद कर दिए।", "الارم بند کر دیے۔"))
             }
             Command.ShowMota -> {
                 if (!visible && Settings.canDrawOverlays(app)) {
                     actions.open(android.content.Intent(app, MainActivity::class.java))
                 }
-                answer(tr("জি বস, বলুন।", "Yes boss, tell me."))
+                answer(say4("জি বস, বলুন।", "Yes boss, tell me.", "जी बॉस, बोलिए।", "جی باس، بتائیے۔"))
             }
-            is Command.Timer -> ask(tr("${command.seconds / 60} মিনিট ${command.seconds % 60} সেকেন্ডের টাইমার দেব?", "Set a ${command.seconds / 60} min ${command.seconds % 60} sec timer?")) {
+            is Command.Timer -> ask(say4("${command.seconds / 60} মিনিট ${command.seconds % 60} সেকেন্ডের টাইমার দেব?", "Set a ${command.seconds / 60} min ${command.seconds % 60} sec timer?", "${command.seconds / 60} मिनट ${command.seconds % 60} सेकंड का टाइमर लगाऊँ?", "${command.seconds / 60} منٹ ${command.seconds % 60} سیکنڈ کا ٹائمر لگاؤں؟")) {
                 actions.timer(command.seconds)
             }
             is Command.Reminder -> {
@@ -334,34 +416,34 @@ class Assistant(context: Context) {
                     val tomorrow = command.text.contains(CommandParser.normalize("আগামীকাল")) || command.text.contains("tomorrow")
                     done(
                         Alarms.set(app, hour, minute, command.text, tomorrow),
-                        tr("${clock(hour, minute)}-এ মনে করিয়ে দেব।", "I will remind you at ${clock(hour, minute)}.")
+                        say4("${clock(hour, minute)}-এ মনে করিয়ে দেব।", "I will remind you at ${clock(hour, minute)}.", "${clock(hour, minute)} बजे याद दिलाऊँगा।", "${clock(hour, minute)} بجے یاد دلاؤں گا۔")
                     )
                 } else {
-                    answer(tr("কয়টায় মনে করাব, সময়সহ বলুন।", "Tell me the time for the reminder."))
+                    answer(say4("কয়টায় মনে করাব, সময়সহ বলুন।", "Tell me the time for the reminder.", "याद दिलाने का समय बताइए।", "یاد دہانی کا وقت بتائیں۔"))
                 }
             }
-            is Command.SystemSettings -> ask(tr("ফোনের Settings খুলব?", "Open phone settings?")) { actions.settings(command.page) }
-            is Command.Dial -> ask(tr("${command.number} নম্বরটি Dialer-এ খুলব?", "Open ${command.number} in the dialer?")) { actions.dial(command.number) }
+            is Command.SystemSettings -> ask(say4("ফোনের সেটিংস খুলব?", "Open phone settings?", "फ़ोन की सेटिंग खोलूँ?", "فون کی سیٹنگز کھولوں؟")) { actions.settings(command.page) }
+            is Command.Dial -> ask(say4("${command.number} নম্বরটি ডায়ালারে খুলব?", "Open ${command.number} in the dialer?", "${command.number} डायलर में खोलूँ?", "${command.number} ڈائلر میں کھولوں؟")) { actions.dial(command.number) }
             is Command.Chat -> Unit
             Command.Sleep -> {
                 asleep = true
-                answer(tr("ঠিক আছে, চুপ থাকছি। \"অন হয়ে যাও\" বললে আবার সাড়া দেব।", "Okay, I will stay quiet until you say \"wake up\"."))
+                answer(say4("ঠিক আছে, চুপ থাকছি। \"অন হয়ে যাও\" বললে আবার সাড়া দেব।", "Okay, I will stay quiet until you say \"wake up\".", "ठीक है, \"wake up\" कहने तक चुप रहूँगा।", "ٹھیک ہے، \"wake up\" کہنے تک خاموش رہوں گا۔"))
             }
             Command.Wake -> {
                 asleep = false
-                answer(tr("জি, আমি চালু আছি।", "Yes, I am on."))
+                answer(say4("জি, আমি চালু আছি।", "Yes, I am on.", "जी, मैं चालू हूँ।", "جی، میں آن ہوں۔"))
             }
             is Command.Remember -> {
                 memories = memories + command.text
                 store.memories = memories
-                answer(tr("মনে রাখলাম।", "I will remember that."))
+                answer(say4("মনে রাখলাম।", "I will remember that.", "याद रखूँगा।", "یاد رکھوں گا۔"))
             }
             is Command.AddTask -> {
                 tasks = tasks + command.text
                 store.tasks = tasks
-                answer(tr("কাজটি তালিকায় যোগ করলাম।", "Task added."))
+                answer(say4("কাজটি তালিকায় যোগ করলাম।", "Task added.", "काम जोड़ दिया।", "کام شامل کر دیا۔"))
             }
-            is Command.Navigate -> ask(tr("ম্যাপে ${command.place} যাওয়ার রাস্তা খুলব?", "Open directions to ${command.place} in Maps?")) { actions.navigate(command.place) }
+            is Command.Navigate -> ask(say4("ম্যাপে ${command.place} যাওয়ার রাস্তা খুলব?", "Open directions to ${command.place} in Maps?", "मैप में ${command.place} का रास्ता खोलूँ?", "میپ میں ${command.place} کا راستہ کھولوں؟")) { actions.navigate(command.place) }
             Command.LastPhoto -> lastPhoto()
             Command.CloseApp ->
                 openNow(tr("হোম স্ক্রিন", "home screen")) { actions.goHome() }
@@ -373,8 +455,8 @@ class Assistant(context: Context) {
     fun confirm(yes: Boolean) {
         val waiting = pending ?: return
         pending = null
-        if (!yes) answer(tr("ঠিক আছে, করলাম না।", "Okay, cancelled."))
-        else if (!waiting.run()) answer(tr("দুঃখিত, এই ফোনে কাজটি করা গেল না।", "Sorry, this phone could not do that."))
+        if (!yes) answer(say4("ঠিক আছে, করলাম না।", "Okay, cancelled.", "ठीक है, रहने दिया।", "ٹھیک ہے، رہنے دیا۔"))
+        else if (!waiting.run()) answer(say4("দুঃখিত, এই ফোনে কাজটি করা গেল না।", "Sorry, this phone could not do that.", "माफ़ कीजिए, यह फ़ोन ऐसा नहीं कर पाया।", "معاف کیجیے، یہ فون ایسا نہیں کر سکا۔"))
         else scheduleListen()
     }
 
@@ -383,7 +465,7 @@ class Assistant(context: Context) {
         add(Message(true, shown, ai = true))
         val history = messages
         val memory = memories
-        think({ key, model -> Gemini.reply(key, model, history, memory, files) }) { answer(remember(it), ai = true) }
+        think({ keys -> Ai.reply(keys, history, memory, files) }) { answer(remember(it), ai = true) }
     }
 
     /** Saves the facts the AI marked and removes those lines from the spoken answer. */
@@ -395,32 +477,31 @@ class Assistant(context: Context) {
             memories = (memories + facts).takeLast(30)
             store.memories = memories
         }
-        return rest.joinToString("\n").trim().ifEmpty { tr("মনে রাখলাম।", "I will remember that.") }
+        return rest.joinToString("\n").trim().ifEmpty { say4("মনে রাখলাম।", "I will remember that.", "याद रखूँगा।", "یاد رکھوں گا۔") }
     }
 
     private fun chatGptImage(subject: String) {
         fun send(prompt: String) = openNow("ChatGPT") { actions.chatGpt("Generate an image: $prompt") }
-        if (store.apiKey.isEmpty()) {
+        if (accounts.isEmpty()) {
             send(subject)
             return
         }
         val request = "Write one detailed English image generation prompt for this idea: $subject. Output only the prompt."
-        think({ key, model -> Gemini.reply(key, model, listOf(Message(true, request, ai = true))) }) { send(it) }
+        think({ keys -> Ai.reply(keys, listOf(Message(true, request, ai = true))) }) { send(it) }
     }
 
     /** Runs one AI request off the main thread. */
-    private fun think(work: (String, String) -> Result<String>, onText: (String) -> Unit) {
-        val key = store.apiKey
-        if (key.isEmpty()) {
-            answer(tr("AI-র জন্য Settings-এ আপনার বিনামূল্যের API Key দিন।", "Add your free API key in Settings for AI answers."))
+    private fun think(work: (List<Account>) -> Result<String>, onText: (String) -> Unit) {
+        val keys = accounts
+        if (keys.isEmpty()) {
+            answer(tr("এআই-এর জন্য সেটিংসে আপনার বিনামূল্যের এপিআই কী দিন।", "Add your free API key in Settings for AI answers."))
             return
         }
         mode = Mode.THINKING
         status = tr("ভাবছি...", "Thinking...")
         val request = ++requestId
-        val model = store.model
         Thread {
-            val result = work(key, model)
+            val result = work(keys)
             main.post {
                 if (request != requestId) return@post
                 mode = Mode.IDLE
@@ -429,7 +510,7 @@ class Assistant(context: Context) {
                     onSuccess = onText,
                     onFailure = { error ->
                         val reason = if (error is IllegalStateException) error.message.orEmpty()
-                        else tr("AI-র সাথে যোগাযোগ করা যায়নি। ইন্টারনেট দেখুন।", "Could not reach the AI. Check the internet.")
+                        else tr("এআই-এর সাথে যোগাযোগ করা যায়নি। ইন্টারনেট দেখুন।", "Could not reach the AI. Check the internet.")
                         answer(reason)
                     }
                 )
@@ -439,10 +520,10 @@ class Assistant(context: Context) {
 
     private fun lastPhoto() {
         if (!actions.canReadPhotos()) {
-            answer(tr("আগে Settings থেকে ছবি দেখার অনুমতি দিন।", "Allow photo access in Settings first."))
+            answer(say4("আগে সেটিংস থেকে ছবি দেখার অনুমতি দিন।", "Allow photo access in Settings first.", "पहले सेटिंग में फ़ोटो की अनुमति दीजिए।", "پہلے سیٹنگز میں تصویر کی اجازت دیں۔"))
             return
         }
-        ask(tr("আপনার শেষ ছবিটি AI-কে (Google) পাঠিয়ে দেখব?", "Send your latest photo to the AI?")) {
+        ask(say4("আপনার শেষ ছবিটি এআই-কে পাঠিয়ে দেখব?", "Send your latest photo to the AI?", "आपकी आख़िरी फ़ोटो AI को भेजूँ?", "آپ کی آخری تصویر AI کو بھیجوں؟")) {
             val photo = Attachments.latestPhoto(app)?.let { Attachments.read(app, it) }
             if (photo != null) chat("এই ছবিতে কী আছে বুঝিয়ে বলো।", listOf(photo))
             photo != null
@@ -452,16 +533,16 @@ class Assistant(context: Context) {
     /** For harmless actions the user just asked for by name. */
     private fun openNow(name: String, run: () -> Boolean) {
         if (!visible && !Settings.canDrawOverlays(app)) {
-            answer(tr("অ্যাপের বাইরে থেকে কিছু খুলতে Settings-এ ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app."))
+            answer(say4("অ্যাপের বাইরে থেকে কিছু খুলতে সেটিংসে ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app.", "सेटिंग में फ़्लोटिंग आइकन की अनुमति दीजिए।", "سیٹنگز میں فلوٹنگ آئیکن کی اجازت دیں۔"))
         } else {
-            done(run(), tr("$name খুলছি।", "Opening $name."))
+            done(run(), say4("$name খুলছি।", "Opening $name.", "$name खोल रहा हूँ।", "$name کھول رہا ہوں۔"))
         }
     }
 
     private fun ask(question: String, run: () -> Boolean) {
         // Android blocks opening screens from the background without this permission.
         if (!visible && !Settings.canDrawOverlays(app)) {
-            answer(tr("অ্যাপের বাইরে থেকে কিছু খুলতে Settings-এ ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app."))
+            answer(say4("অ্যাপের বাইরে থেকে কিছু খুলতে সেটিংসে ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app.", "सेटिंग में फ़्लोटिंग आइकन की अनुमति दीजिए।", "سیٹنگز میں فلوٹنگ آئیکن کی اجازت دیں۔"))
             return
         }
         pending = Pending(question, run)
@@ -469,7 +550,7 @@ class Assistant(context: Context) {
     }
 
     private fun done(success: Boolean, message: String) =
-        answer(if (success) message else tr("দুঃখিত, এই ফোনে কাজটি করা গেল না।", "Sorry, this phone could not do that."))
+        answer(if (success) message else say4("দুঃখিত, এই ফোনে কাজটি করা গেল না।", "Sorry, this phone could not do that.", "माफ़ कीजिए, यह फ़ोन ऐसा नहीं कर पाया।", "معاف کیجیے، یہ فون ایسا نہیں کر سکا۔"))
 
     private fun answer(text: String, ai: Boolean = false) {
         add(Message(false, text, ai))
@@ -491,7 +572,7 @@ class Assistant(context: Context) {
         store.saveHistory(messages)
     }
 
-    private fun now(pattern: String) = SimpleDateFormat(pattern, if (Ui.english) Locale.US else Locale("bn", "BD")).format(Date())
+    private fun now(pattern: String) = SimpleDateFormat(pattern, Locale.forLanguageTag(talk.code)).format(Date())
 
     private fun clock(hour: Int, minute: Int) = String.format(Locale.US, "%02d:%02d", hour, minute)
 }

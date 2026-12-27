@@ -86,7 +86,7 @@ class RingService : Service() {
         )
         return Notification.Builder(this, "alarm")
             .setSmallIcon(R.drawable.ic_foreground)
-            .setContentTitle(tr("MOTA অ্যালার্ম", "MOTA alarm"))
+            .setContentTitle(tr("মোটা অ্যালার্ম", "MOTA alarm"))
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message))
             .addAction(Notification.Action.Builder(null, tr("বন্ধ করো", "Stop"), stop).build())

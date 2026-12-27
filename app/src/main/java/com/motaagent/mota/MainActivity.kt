@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity(), Host {
         }
         afterPermission = {
             if (granted(Manifest.permission.RECORD_AUDIO)) action()
-            else assistant.status = "Microphone-এর অনুমতি ছাড়া কথা শোনা যাবে না।"
+            else assistant.status = tr("মাইকের অনুমতি ছাড়া কথা শোনা যাবে না।", "I cannot hear you without microphone permission.")
         }
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity(), Host {
 
     private fun openPage(intent: Intent) {
         runCatching { startActivity(intent) }
-            .onFailure { assistant.status = "ফোনের Settings থেকে অনুমতিটি দিন।" }
+            .onFailure { assistant.status = tr("ফোনের সেটিংস থেকে অনুমতিটি দিন।", "Give the permission from phone settings.") }
     }
 
     override fun allowOverlay() =

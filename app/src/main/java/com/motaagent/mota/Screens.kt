@@ -1,5 +1,7 @@
 package com.motaagent.mota
 
+import android.graphics.Color.HSVToColor
+import android.graphics.Color.colorToHSV
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -33,11 +35,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,12 +54,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,38 +76,52 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
-private val Background = Color(0xFF070A1F)
-private val Accents = listOf(Color(0xFF8B6CFF), Color(0xFF00A8CC), Color(0xFF17A673), Color(0xFFE0488B))
-private val Violet: Color get() = Accents[Ui.accent.coerceIn(0, Accents.lastIndex)]
-private val Sky = Color(0xFF5AD1FF)
-private val Card = Color(0xFF161B36)
-private val Soft = Color(0xFFA9AECF)
+// The user chooses four colours; the others are derived from them.
+private val Background get() = Color(Ui.colors[0])
+private val Accent get() = Color(Ui.colors[1])
+private val IconColor get() = Color(Ui.colors[2])
+private val TextColor get() = Color(Ui.colors[3])
+private val Card get() = lerp(Background, if (Background.luminance() > 0.5f) Color.Black else Color.White, 0.09f)
+private val Soft get() = lerp(TextColor, Background, 0.3f)
 private val Red = Color(0xFFFF4D5E)
 
 private fun motaColors() = darkColorScheme(
-    primary = Violet,
-    onPrimary = Color.White,
-    secondary = Sky,
+    primary = Accent,
+    onPrimary = IconColor,
+    secondary = Accent,
     background = Background,
     surface = Card,
-    onBackground = Color.White,
-    onSurface = Color.White,
-    onSurfaceVariant = Soft
+    surfaceContainerHigh = Card,
+    onBackground = TextColor,
+    onSurface = TextColor,
+    onSurfaceVariant = Soft,
+    outline = Soft
 )
 
+private val Palette = listOf(
+    0xFF070A1F, 0xFF000000, 0xFF1C1C1E, 0xFF0F2027, 0xFF0B3D2E, 0xFF3B0A45,
+    0xFF4A0E0E, 0xFF10316B, 0xFFFFFFFF, 0xFFF5F0E1, 0xFFB0BEC5, 0xFF607D8B,
+    0xFF8B6CFF, 0xFF3D5AFE, 0xFF2196F3, 0xFF00B8D4, 0xFF009688, 0xFF17A673,
+    0xFF8BC34A, 0xFFFFEB3B, 0xFFFFC107, 0xFFFF9800, 0xFFFF5722, 0xFFF44336,
+    0xFFE91E63, 0xFFE0488B, 0xFF9C27B0, 0xFF795548, 0xFF00E5FF, 0xFF76FF03
+).map { it.toInt() }
+
 private enum class Screen { HOME, CHAT, HISTORY, MEMORY, TASKS, SETTINGS }
+
+private enum class Icon { MIC, SEND, PLUS, BACK, GEAR, CLOCK, MUTE, CLOSE, UP, DOWN }
 
 private val CardShape = RoundedCornerShape(20.dp)
 
 private fun Modifier.card(onClick: (() -> Unit)? = null) =
     background(Card, CardShape)
-        .border(1.dp, Color(0x33A9AECF), CardShape)
+        .border(1.dp, Soft.copy(alpha = 0.2f), CardShape)
         .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
         .padding(14.dp)
 
@@ -107,11 +130,11 @@ fun MotaScreen(assistant: Assistant, host: Host) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     val live = assistant.handsFree
     MaterialTheme(colorScheme = motaColors()) {
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
+        CompositionLocalProvider(LocalContentColor provides TextColor) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Background, Background, Color(0xFF15103A))))
+                    .background(Brush.verticalGradient(listOf(Background, Background, lerp(Background, Accent, 0.12f))))
                     .safeDrawingPadding()
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -125,7 +148,10 @@ fun MotaScreen(assistant: Assistant, host: Host) {
                         if (live) LiveVoice(assistant, host, body) else Home(assistant, body)
                     Screen.CHAT -> Chat(assistant, body)
                     Screen.HISTORY -> History(assistant, body) { screen = Screen.CHAT }
-                    Screen.MEMORY -> Items(tr("বলুন: \"মনে রাখো ...\"। গল্পের মাঝেও নিজে থেকে মনে রাখব।", "Say: \"remember that ...\". I also note facts from our chats."), assistant.memories, assistant::removeMemory, body)
+                    Screen.MEMORY -> Items(
+                        tr("বলুন: \"মনে রাখো ...\"। গল্পের মাঝেও নিজে থেকে মনে রাখব।", "Say: \"remember that ...\". I also note facts from our chats."),
+                        assistant.memories, assistant::removeMemory, body
+                    )
                     Screen.TASKS -> Items(tr("বলুন: \"কাজ যোগ করো ...\"", "Say: \"add task ...\""), assistant.tasks, assistant::removeTask, body)
                     Screen.SETTINGS -> SettingsPanel(assistant, host, body) { screen = it }
                 }
@@ -146,34 +172,134 @@ fun MotaScreen(assistant: Assistant, host: Host) {
     }
 }
 
+/** Icons are drawn here so that they take the chosen icon colour. */
 @Composable
-private fun RoundButton(icon: String, color: Color, size: Dp = 44.dp, onClick: () -> Unit) {
+private fun Glyph(icon: Icon, color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width
+        val w = s * 0.09f
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, Offset(x1 * s, y1 * s), Offset(x2 * s, y2 * s), w, StrokeCap.Round)
+        fun arc(left: Float, top: Float, side: Float, from: Float, sweep: Float) =
+            drawArc(
+                color, from, sweep, false, Offset(left * s, top * s), Size(side * s, side * s),
+                style = Stroke(w, cap = StrokeCap.Round)
+            )
+        when (icon) {
+            Icon.MIC -> {
+                drawRoundRect(color, Offset(0.36f * s, 0.08f * s), Size(0.28f * s, 0.5f * s), CornerRadius(0.14f * s))
+                arc(0.23f, 0.19f, 0.54f, 0f, 180f)
+                line(0.5f, 0.73f, 0.5f, 0.9f)
+                line(0.34f, 0.9f, 0.66f, 0.9f)
+            }
+            Icon.SEND -> drawPath(Path().apply {
+                moveTo(0.12f * s, 0.14f * s)
+                lineTo(0.92f * s, 0.5f * s)
+                lineTo(0.12f * s, 0.86f * s)
+                lineTo(0.28f * s, 0.5f * s)
+                close()
+            }, color)
+            Icon.PLUS -> {
+                line(0.5f, 0.18f, 0.5f, 0.82f)
+                line(0.18f, 0.5f, 0.82f, 0.5f)
+            }
+            Icon.BACK -> {
+                line(0.15f, 0.5f, 0.85f, 0.5f)
+                line(0.15f, 0.5f, 0.45f, 0.2f)
+                line(0.15f, 0.5f, 0.45f, 0.8f)
+            }
+            Icon.GEAR -> {
+                drawCircle(color, 0.24f * s, style = Stroke(w * 1.3f))
+                for (i in 0 until 8) {
+                    val a = (i * PI / 4).toFloat()
+                    line(0.5f + 0.3f * cos(a), 0.5f + 0.3f * sin(a), 0.5f + 0.42f * cos(a), 0.5f + 0.42f * sin(a))
+                }
+            }
+            Icon.CLOCK -> {
+                drawCircle(color, 0.4f * s, style = Stroke(w))
+                line(0.5f, 0.5f, 0.5f, 0.27f)
+                line(0.5f, 0.5f, 0.68f, 0.58f)
+            }
+            Icon.MUTE -> {
+                drawPath(Path().apply {
+                    moveTo(0.12f * s, 0.36f * s)
+                    lineTo(0.3f * s, 0.36f * s)
+                    lineTo(0.52f * s, 0.16f * s)
+                    lineTo(0.52f * s, 0.84f * s)
+                    lineTo(0.3f * s, 0.64f * s)
+                    lineTo(0.12f * s, 0.64f * s)
+                    close()
+                }, color)
+                line(0.64f, 0.38f, 0.88f, 0.62f)
+                line(0.88f, 0.38f, 0.64f, 0.62f)
+            }
+            Icon.CLOSE -> {
+                line(0.22f, 0.22f, 0.78f, 0.78f)
+                line(0.78f, 0.22f, 0.22f, 0.78f)
+            }
+            Icon.UP -> {
+                line(0.2f, 0.62f, 0.5f, 0.32f)
+                line(0.5f, 0.32f, 0.8f, 0.62f)
+            }
+            Icon.DOWN -> {
+                line(0.2f, 0.38f, 0.5f, 0.68f)
+                line(0.5f, 0.68f, 0.8f, 0.38f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundButton(icon: Icon, label: String, color: Color, size: Dp = 44.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).background(color, CircleShape).clickable(onClick = onClick),
+        Modifier.size(size).background(color, CircleShape).clickable(onClick = onClick)
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
-    ) { Text(icon, fontSize = (size.value * 0.42f).sp, color = Color.White) }
+    ) { Glyph(icon, IconColor, size * 0.5f) }
 }
 
 @Composable
 private fun TopBar(screen: Screen, live: Boolean, open: (Screen) -> Unit) {
     val title = when (screen) {
-        Screen.HOME -> if (live) "Live Voice" else "MOTA"
-        Screen.CHAT -> "Chat"
-        Screen.HISTORY -> "History"
-        Screen.MEMORY -> "Memory"
+        Screen.HOME -> if (live) tr("লাইভ ভয়েস", "Live Voice") else tr("মোটা", "MOTA")
+        Screen.CHAT -> tr("চ্যাট", "Chat")
+        Screen.HISTORY -> tr("ইতিহাস", "History")
+        Screen.MEMORY -> tr("স্মৃতি", "Memory")
         Screen.TASKS -> tr("কাজের তালিকা", "Tasks")
-        Screen.SETTINGS -> "Settings"
+        Screen.SETTINGS -> tr("সেটিংস", "Settings")
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (screen != Screen.HOME) {
-            RoundButton("←", Card) { open(Screen.HOME) }
+            RoundButton(Icon.BACK, tr("পেছনে", "Back"), Card) { open(Screen.HOME) }
             Spacer(Modifier.width(10.dp))
         }
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (screen == Screen.HOME) {
-            RoundButton("🕘", Card) { open(Screen.HISTORY) }
+            RoundButton(Icon.CLOCK, tr("ইতিহাস", "History"), Card) { open(Screen.HISTORY) }
             Spacer(Modifier.width(8.dp))
-            RoundButton("🔧", Color(0xFF3A2F7A)) { open(Screen.SETTINGS) }
+            RoundButton(Icon.GEAR, tr("সেটিংস", "Settings"), Card) { open(Screen.SETTINGS) }
+        }
+    }
+}
+
+/** A selectable pill. */
+@Composable
+private fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .background(if (selected) Accent else Card, CardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 14.sp, maxLines = 1, color = if (selected) IconColor else TextColor) }
+}
+
+/** The language of the conversation, not of the screen. */
+@Composable
+private fun TalkChooser(assistant: Assistant) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Talk.values().forEach { talk ->
+            Chip(talk.label, assistant.talk == talk, Modifier.weight(1f)) { assistant.changeTalk(talk) }
         }
     }
 }
@@ -191,8 +317,9 @@ private fun Waves(mode: Mode, level: Float, modifier: Modifier) {
         Mode.LISTENING -> 0.15f + 0.85f * level
         Mode.SPEAKING -> 1f
     }
+    val colors = listOf(Accent to 0f, lerp(Accent, Color.White, 0.5f) to 2.1f)
     Canvas(modifier) {
-        listOf(Violet to 0f, Sky to 2.1f).forEach { (color, shift) ->
+        colors.forEach { (color, shift) ->
             val path = Path()
             for (step in 0..80) {
                 val x = step / 80f
@@ -209,22 +336,26 @@ private fun Waves(mode: Mode, level: Float, modifier: Modifier) {
 private fun LiveVoice(assistant: Assistant, host: Host, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        VideoOrb(assistant.mode, 280.dp, Background)
-        Spacer(Modifier.height(16.dp))
+        VideoOrb(assistant.mode, 250.dp, Background)
+        Spacer(Modifier.height(12.dp))
         Text(assistant.status, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 3)
-        Waves(assistant.mode, assistant.level, Modifier.fillMaxWidth().height(70.dp))
+        Waves(assistant.mode, assistant.level, Modifier.fillMaxWidth().height(60.dp))
+        if (assistant.note.isNotEmpty()) {
+            Text(assistant.note, color = Accent, fontSize = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
+        }
         assistant.messages.lastOrNull()?.let {
             Text(it.text, color = Soft, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundButton("🤫", Card, 60.dp, assistant::stopSpeaking)
-            RoundButton("🎤", Violet, 72.dp, host::toggleMic)
-            RoundButton("✕", Red, 60.dp) {
+            RoundButton(Icon.MUTE, tr("চুপ করো", "Be quiet"), Card, 60.dp, assistant::stopSpeaking)
+            RoundButton(Icon.MIC, tr("মাইক", "Microphone"), Accent, 72.dp, host::toggleMic)
+            RoundButton(Icon.CLOSE, tr("বন্ধ করো", "Stop"), Red, 60.dp) {
                 if (assistant.background) host.toggleBackground() else host.toggleMic()
             }
         }
-        Spacer(Modifier.height(20.dp))
+        TalkChooser(assistant)
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -235,10 +366,11 @@ private fun Home(assistant: Assistant, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        VideoOrb(assistant.mode, 270.dp, Background)
+        VideoOrb(assistant.mode, 250.dp, Background)
         Spacer(Modifier.height(12.dp))
-        Text(tr("MOTA-কে জিজ্ঞেস করুন", "Ask MOTA"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(tr("মোটা-কে জিজ্ঞেস করুন", "Ask MOTA"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(assistant.status, color = Soft, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(assistant.note, color = Accent, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -251,23 +383,29 @@ private fun InputBar(assistant: Assistant, host: Host, onSent: () -> Unit) {
                 "📎 " + assistant.attachments.joinToString { it.name },
                 maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, modifier = Modifier.weight(1f)
             )
-            Text("✕", Modifier.clickable(onClick = assistant::clearAttachments).padding(6.dp))
+            Box(Modifier.clickable(onClick = assistant::clearAttachments).padding(6.dp)) {
+                Glyph(Icon.CLOSE, TextColor, 18.dp)
+            }
         }
     }
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundButton("＋", Card, 48.dp, host::pickFiles)
+        RoundButton(Icon.PLUS, tr("ফাইল যোগ করো", "Add file"), Card, 48.dp, host::pickFiles)
         Spacer(Modifier.width(8.dp))
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
-            placeholder = { Text(tr("MOTA-কে লিখুন...", "Message MOTA...")) },
+            placeholder = { Text(tr("মোটা-কে লিখুন...", "Message MOTA...")) },
             shape = RoundedCornerShape(28.dp),
             modifier = Modifier.weight(1f),
             maxLines = 3
         )
         Spacer(Modifier.width(8.dp))
         val sending = typed.isNotBlank() || assistant.attachments.isNotEmpty()
-        RoundButton(if (sending) "➤" else "🎤", Violet, 52.dp) {
+        RoundButton(
+            if (sending) Icon.SEND else Icon.MIC,
+            if (sending) tr("পাঠাও", "Send") else tr("মাইক", "Microphone"),
+            Accent, 52.dp
+        ) {
             if (!sending) {
                 host.toggleMic()
             } else if (assistant.mode != Mode.THINKING) {
@@ -277,13 +415,13 @@ private fun InputBar(assistant: Assistant, host: Host, onSent: () -> Unit) {
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = assistant::changeLanguage, contentPadding = PaddingValues(4.dp)) {
-            Text(if (assistant.language == "bn-BD") "ভাষা: বাংলা" else "Language: English", color = Sky)
-        }
-        TextButton(onClick = host::toggleBackground, contentPadding = PaddingValues(4.dp)) {
-            Text(if (assistant.background) tr("ব্যাকগ্রাউন্ড বন্ধ করো", "Stop background") else tr("ব্যাকগ্রাউন্ডে চালু করো", "Run in background"), color = Sky)
-        }
+    TalkChooser(assistant)
+    TextButton(onClick = host::toggleBackground, contentPadding = PaddingValues(4.dp)) {
+        Text(
+            if (assistant.background) tr("ব্যাকগ্রাউন্ড বন্ধ করো", "Stop background")
+            else tr("ব্যাকগ্রাউন্ডে চালু করো", "Run in background"),
+            color = Accent
+        )
     }
 }
 
@@ -297,7 +435,7 @@ private fun Bubble(message: Message) {
         Text(
             message.text,
             modifier = Modifier
-                .background(if (message.fromUser) Color(0xFF4B3BB8) else Card, CardShape)
+                .background(if (message.fromUser) lerp(Background, Accent, 0.4f) else Card, CardShape)
                 .clickable { clipboard.setText(AnnotatedString(message.text)) }
                 .padding(14.dp)
         )
@@ -315,7 +453,11 @@ private fun Chat(assistant: Assistant, modifier: Modifier) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state) {
             items(messages) { Bubble(it) }
         }
-        Text(if (assistant.mode == Mode.THINKING) tr("ভাবছি...", "Thinking...") else tr("লেখায় চাপ দিলে Copy হবে", "Tap a message to copy it"), color = Soft, fontSize = 12.sp)
+        Text(
+            if (assistant.mode == Mode.THINKING) tr("ভাবছি...", "Thinking...")
+            else assistant.note.ifEmpty { tr("লেখায় চাপ দিলে কপি হবে", "Tap a message to copy it") },
+            color = Soft, fontSize = 12.sp, maxLines = 2
+        )
     }
 }
 
@@ -323,7 +465,9 @@ private fun Chat(assistant: Assistant, modifier: Modifier) {
 private fun History(assistant: Assistant, modifier: Modifier, openChat: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
-    val format = remember { SimpleDateFormat("d MMMM, h:mm a", Locale("bn", "BD")) }
+    val format = remember(Ui.english) {
+        SimpleDateFormat("d MMMM, h:mm a", if (Ui.english) Locale.US else Locale("bn", "BD"))
+    }
     val asked = assistant.messages
         .filter { it.fromUser && it.text.contains(search, ignoreCase = true) }
         .reversed()
@@ -342,7 +486,7 @@ private fun History(assistant: Assistant, modifier: Modifier, openChat: () -> Un
             }
         }
         OutlinedButton(onClick = { confirming = true }, enabled = assistant.messages.isNotEmpty()) {
-            Text(tr("History মুছুন", "Clear history"))
+            Text(tr("ইতিহাস মুছুন", "Clear history"))
         }
     }
     if (confirming) {
@@ -368,7 +512,7 @@ private fun Items(hint: String, items: List<String>, remove: (Int) -> Unit, modi
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().card(), verticalAlignment = Alignment.CenterVertically) {
                 Text(item, Modifier.weight(1f))
-                Text("✕", Modifier.clickable { remove(index) }.padding(8.dp), color = Red)
+                Box(Modifier.clickable { remove(index) }.padding(8.dp)) { Glyph(Icon.CLOSE, Red, 18.dp) }
             }
         }
     }
@@ -376,99 +520,198 @@ private fun Items(hint: String, items: List<String>, remove: (Int) -> Unit, modi
 
 @Composable
 private fun Section(title: String) {
-    Spacer(Modifier.height(16.dp))
-    Text(title, color = Sky, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(20.dp))
+    Text(title, color = Accent, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+    Spacer(Modifier.height(6.dp))
+}
+
+/** Adds, names, orders and removes the saved API keys. */
+@Composable
+private fun Keys(assistant: Assistant) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    var removing by remember { mutableStateOf<Account?>(null) }
+    val clean = key.filterNot { it.isWhitespace() }
+
+    Text(
+        tr(
+            "যেকোনো কোম্পানির কী দিন। কাজ করলে সেভ হবে। উপরের কী আগে ব্যবহার হবে, সেটি না চললে পরেরটি। " +
+                "আপনার কথা ও ফাইল ওই কোম্পানির কাছে যায়, তাই বিশ্বস্ত কোম্পানি ব্যবহার করুন।",
+            "Add a key from any company; it is saved if it works. The top key is used first, then the next. " +
+                "Your words and files go to that company, so use ones you trust."
+        ),
+        fontSize = 13.sp, color = Soft
+    )
+    OutlinedTextField(
+        value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(tr("আপনার দেওয়া নাম (ইচ্ছা হলে)", "Your name for it (optional)")) }
+    )
+    OutlinedTextField(
+        value = key, onValueChange = { key = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(tr("এপিআই কী", "API key")) },
+        visualTransformation = PasswordVisualTransformation()
+    )
+    if (clean.isNotEmpty() && Ai.detect(clean) == null) {
+        OutlinedTextField(
+            value = address, onValueChange = { address = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text(tr("কোম্পানির এপিআই ঠিকানা (https://...)", "Company API address (https://...)")) }
+        )
+        Text(
+            tr(
+                "এই কী দেখে কোম্পানি চেনা যাচ্ছে না। ভুল জায়গায় কী যেন না যায়, তাই ঠিকানাটি দিন।",
+                "This key does not show its company. Enter the address so it is not sent to the wrong place."
+            ),
+            fontSize = 12.sp, color = Soft
+        )
+    }
+    Button(
+        enabled = clean.isNotEmpty() && !assistant.testing,
+        onClick = {
+            assistant.addKey(name, key, address) {
+                name = ""
+                key = ""
+                address = ""
+            }
+        }
+    ) { Text(if (assistant.testing) tr("পরীক্ষা হচ্ছে...", "Testing...") else tr("সেভ", "Save")) }
+    if (assistant.keyMessage.isNotEmpty()) Text(assistant.keyMessage, color = Accent, fontSize = 13.sp)
+
+    assistant.accounts.forEachIndexed { index, account ->
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxWidth().card()) {
+            Text("${index + 1}. ${account.name}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${account.company} · ••••${account.key.takeLast(4)}", color = Soft, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (index > 0) {
+                    RoundButton(Icon.UP, tr("উপরে নাও", "Move up"), Accent, 36.dp) { assistant.moveKey(index, -1) }
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (index < assistant.accounts.lastIndex) {
+                    RoundButton(Icon.DOWN, tr("নিচে নাও", "Move down"), Accent, 36.dp) { assistant.moveKey(index, 1) }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { removing = account }) { Text(tr("সরাও", "Remove"), color = Red) }
+            }
+        }
+    }
+    removing?.let { account ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            text = { Text(tr("\"${account.name}\" কী-টি সরিয়ে ফেলব?", "Remove the key \"${account.name}\"?")) },
+            confirmButton = {
+                Button(onClick = {
+                    assistant.removeKey(assistant.accounts.indexOf(account))
+                    removing = null
+                }) { Text(tr("সরাও", "Remove")) }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("না", "No")) } }
+        )
+    }
+}
+
+private fun toHsv(color: Int) = FloatArray(3).also { colorToHSV(color, it) }
+
+private fun contrast(a: Int, b: Int): Float {
+    val x = Color(a).luminance() + 0.05f
+    val y = Color(b).luminance() + 0.05f
+    return maxOf(x, y) / minOf(x, y)
+}
+
+/** Swatches plus hue, saturation and brightness sliders for each part of the screen. */
+@Composable
+private fun Colours(assistant: Assistant) {
+    var part by rememberSaveable { mutableStateOf(0) }
+    val parts = listOf(tr("পেছন", "Background"), tr("বোতাম", "Buttons"), tr("আইকন", "Icons"), tr("লেখা", "Text"))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        parts.forEachIndexed { index, label -> Chip(label, part == index, Modifier.weight(1f)) { part = index } }
+    }
+    val current = Ui.colors[part]
+    Palette.chunked(6).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            row.forEach { color ->
+                Box(
+                    Modifier.size(40.dp)
+                        .background(Color(color), CircleShape)
+                        .border(if (color == current) 4.dp else 1.dp, if (color == current) Accent else Soft, CircleShape)
+                        .clickable { assistant.changeColor(part, color) }
+                )
+            }
+        }
+    }
+    // Remembered while sliding, so the hue is not lost when the colour turns grey or black.
+    var picked by remember(part) { mutableStateOf(toHsv(current)) }
+    val hsv = if (HSVToColor(picked) == current) picked else toHsv(current)
+    val names = listOf(tr("রঙের ধরন", "Hue"), tr("গাঢ়তা", "Saturation"), tr("উজ্জ্বলতা", "Brightness"))
+    names.forEachIndexed { index, label ->
+        Text(label, fontSize = 13.sp, color = Soft)
+        Slider(
+            value = hsv[index],
+            valueRange = 0f..(if (index == 0) 359f else 1f),
+            onValueChange = { value ->
+                val next = hsv.copyOf().also { it[index] = value }
+                picked = next
+                assistant.changeColor(part, HSVToColor(next))
+            }
+        )
+    }
+    if (contrast(Ui.colors[3], Ui.colors[0]) < 2f) {
+        Text(
+            tr("লেখা আর পেছনের রং প্রায় এক, পড়া কঠিন হবে।", "Text and background are too alike to read."),
+            color = Red, fontSize = 13.sp
+        )
+    }
+    // Fixed colours, so this button can always be found again.
+    Box(
+        Modifier.background(Color.White, CardShape).clickable(onClick = assistant::resetColors)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) { Text(tr("আগের রঙে ফিরে যাও", "Reset colours"), color = Color.Black) }
 }
 
 @Composable
 private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, open: (Screen) -> Unit) {
-    var key by remember { mutableStateOf(assistant.store.apiKey) }
-    var model by remember { mutableStateOf(assistant.store.model) }
-    var saved by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf(assistant.store.serverUrl) }
-    var serverModel by remember { mutableStateOf(assistant.store.serverModel) }
     var askFirst by remember { mutableStateOf(assistant.store.askBeforeOpen) }
+    var voiceMessage by remember { mutableStateOf("") }
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Row {
             OutlinedButton(onClick = { open(Screen.TASKS) }) { Text(tr("কাজের তালিকা", "Tasks")) }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { open(Screen.MEMORY) }) { Text("Memory") }
+            OutlinedButton(onClick = { open(Screen.MEMORY) }) { Text(tr("স্মৃতি", "Memory")) }
         }
-        Section("ভাষা / Language")
-        Row {
-            OutlinedButton(onClick = { assistant.changeUiLanguage(false) }) { Text(if (Ui.english) "বাংলা" else "✓ বাংলা") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { assistant.changeUiLanguage(true) }) { Text(if (Ui.english) "✓ English" else "English") }
+        Section(tr("স্ক্রিনের ভাষা", "Screen language"))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("বাংলা", !Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(false) }
+            Chip("English", Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(true) }
         }
-        Section(tr("রং", "Colour"))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Accents.forEachIndexed { index, color ->
-                RoundButton(if (Ui.accent == index) "✓" else "", color) { assistant.changeAccent(index) }
-            }
-        }
-        Section(tr("AI (যেকোনো কোম্পানি)", "AI (any company)"))
-        Text(
-            tr(
-                "Groq (gsk_), Gemini (AIza) ও OpenRouter (sk-or-) Key নিজে চিনে নেয়। অন্য কোম্পানি হলে তাদের " +
-                    "Server URL ও Model-ও দিন। আপনার কথা, ছবি, ফাইল, Memory ও Key ওই সার্ভারে যায়, তাই শুধু " +
-                    "বিশ্বস্ত কোম্পানি ব্যবহার করুন।",
-                "Groq (gsk_), Gemini (AIza) and OpenRouter (sk-or-) keys are recognised. For other companies add " +
-                    "their server URL and model. Your messages, files, memory and key go to that server, so use " +
-                    "only companies you trust."
-            ),
-            fontSize = 13.sp, color = Soft
-        )
-        OutlinedTextField(
-            value = key, onValueChange = { key = it }, label = { Text("API Key") },
-            visualTransformation = PasswordVisualTransformation(), singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = model, onValueChange = { model = it }, label = { Text(tr("Gemini Model (শুধু Gemini-র জন্য)", "Gemini model (Gemini only)")) },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = url, onValueChange = { url = it },
-            label = { Text(tr("Server URL (অন্য কোম্পানি হলে)", "Server URL (other companies)")) },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = serverModel, onValueChange = { serverModel = it },
-            label = { Text(tr("ওই কোম্পানির Model", "Model of that company")) },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        Button(onClick = {
-            assistant.store.apiKey = key
-            assistant.store.model = model
-            assistant.store.serverUrl = url
-            assistant.store.serverModel = serverModel
-            AiServer.url = assistant.store.serverUrl
-            AiServer.model = assistant.store.serverModel
-            saved = tr("সংরক্ষণ করা হলো।", "Saved.")
-        }) { Text("Save") }
-        Text(saved, color = Sky, fontSize = 13.sp)
+
+        Section(tr("এআই কী", "AI keys"))
+        Keys(assistant)
+
+        Section(tr("রং", "Colours"))
+        Colours(assistant)
 
         Section(tr("অনুমতি", "Permissions"))
-        OutlinedButton(onClick = host::allowOverlay) { Text(tr("ভাসমান আইকন ও বাইরে থেকে App খোলা", "Floating icon and opening apps")) }
-        OutlinedButton(onClick = host::allowPhotos) { Text(tr("ছবি (Gallery) দেখা", "Photo access")) }
+        OutlinedButton(onClick = host::allowOverlay) { Text(tr("ভাসমান আইকন ও বাইরে থেকে অ্যাপ খোলা", "Floating icon and opening apps")) }
+        OutlinedButton(onClick = host::allowPhotos) { Text(tr("ছবি (গ্যালারি) দেখা", "Photo access")) }
 
-        Section(tr("App খোলার আগে জিজ্ঞেস করবে", "Ask before opening apps"))
+        Section(tr("অ্যাপ খোলার আগে জিজ্ঞেস করবে", "Ask before opening apps"))
         Switch(checked = askFirst, onCheckedChange = {
             askFirst = it
             assistant.store.askBeforeOpen = it
         })
-        Section(tr("শুধু \"ওই মোটা / Hey MOTA\" বললে সাড়া দেবে", "Respond only to \"Hey MOTA\""))
+        Section(tr("শুধু \"ওই মোটা / হেই মোটা\" বললে সাড়া দেবে", "Respond only to \"Hey MOTA\""))
         Switch(checked = assistant.wakeWord, onCheckedChange = assistant::changeWakeWord)
 
         Section(tr("কণ্ঠ", "Voice"))
         Row {
             OutlinedButton(onClick = {
-                assistant.status = assistant.speaker.nextVoice()
+                voiceMessage = assistant.speaker.nextVoice()
                 assistant.speaker.speak(INTRO)
             }) { Text(tr("কণ্ঠ বদলাও", "Change voice")) }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = host::voiceSettings) { Text(tr("কণ্ঠের Settings", "Voice settings")) }
+            OutlinedButton(onClick = host::voiceSettings) { Text(tr("কণ্ঠের সেটিংস", "Voice settings")) }
         }
-        Text(assistant.status, fontSize = 13.sp, color = Soft)
+        Text(voiceMessage, fontSize = 13.sp, color = Soft)
+        Spacer(Modifier.height(16.dp))
     }
 }
