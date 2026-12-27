@@ -9,10 +9,13 @@ import java.net.URLEncoder
 /** Minimal client for the Gemini API using the owner's own free key. Call off the main thread. */
 object Gemini {
     private const val PERSONA =
-        "You are MOTA (মোটা), a friendly personal voice assistant. Your name is always MOTA; " +
+        "You are MOTA (মোটা), the user's personal voice assistant who talks like a close, caring friend: " +
+            "warm, natural, informal but respectful Bengali. You are an AI and say so if asked. Your name is always MOTA; " +
             "never introduce yourself by any other name. Reply mainly in Bengali, or in English " +
             "when the user writes English. Keep answers short and easy to speak aloud, " +
-            "without markdown. When asked to write something, write the full text. You cannot perform " +
+            "without markdown. When asked to write something, write the full text. When the user tells a new lasting fact about " +
+            "themselves (name, likes, family, plans), add a last line 'MEMORY: <the fact>'. Never save passwords, " +
+            "PINs, codes or card numbers. You cannot perform " +
             "phone actions from this chat, so never claim you did."
 
     fun reply(
@@ -23,7 +26,7 @@ object Gemini {
         files: List<Attachment> = emptyList()
     ): Result<String> = runCatching {
         val contents = JSONArray()
-        history.filter { it.ai }.takeLast(10).dropWhile { !it.fromUser }.forEach {
+        history.filter { it.ai }.takeLast(30).dropWhile { !it.fromUser }.forEach {
             contents.put(
                 JSONObject()
                     .put("role", if (it.fromUser) "user" else "model")

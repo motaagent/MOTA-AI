@@ -299,6 +299,10 @@ class Assistant(context: Context) {
             }
             is Command.Navigate -> ask("ম্যাপে ${command.place} যাওয়ার রাস্তা খুলব?") { actions.navigate(command.place) }
             Command.LastPhoto -> lastPhoto()
+            Command.CloseApp ->
+                openNow("হোম স্ক্রিন") { actions.goHome() }
+            is Command.AskChatGpt -> openNow("ChatGPT") { actions.chatGpt(command.query) }
+            is Command.ChatGptImage -> chatGptImage(command.subject)
         }
     }
 
@@ -315,7 +319,29 @@ class Assistant(context: Context) {
         add(Message(true, shown, ai = true))
         val history = messages
         val memory = memories
-        think({ key, model -> Gemini.reply(key, model, history, memory, files) }) { answer(it, ai = true) }
+        think({ key, model -> Gemini.reply(key, model, history, memory, files) }) { answer(remember(it), ai = true) }
+    }
+
+    /** Saves the facts the AI marked and removes those lines from the spoken answer. */
+    private fun remember(reply: String): String {
+        val (marked, rest) = reply.lines().partition { it.trim().startsWith("MEMORY:") }
+        val facts = marked.map { it.trim().removePrefix("MEMORY:").trim() }
+            .filter { it.isNotEmpty() && it !in memories }
+        if (facts.isNotEmpty()) {
+            memories = (memories + facts).takeLast(30)
+            store.memories = memories
+        }
+        return rest.joinToString("\n").trim().ifEmpty { "মনে রাখলাম।" }
+    }
+
+    private fun chatGptImage(subject: String) {
+        fun send(prompt: String) = openNow("ChatGPT") { actions.chatGpt("Generate an image: $prompt") }
+        if (store.apiKey.isEmpty()) {
+            send(subject)
+            return
+        }
+        val request = "Write one detailed English image generation prompt for this idea: $subject. Output only the prompt."
+        think({ key, model -> Gemini.reply(key, model, listOf(Message(true, request, ai = true))) }) { send(it) }
     }
 
     /** Runs one AI request off the main thread. */

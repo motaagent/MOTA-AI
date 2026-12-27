@@ -19,6 +19,9 @@ sealed class Command {
     data class SystemSettings(val page: String) : Command()
     data class Dial(val number: String) : Command()
     data class Chat(val text: String) : Command()
+    object CloseApp : Command()
+    data class AskChatGpt(val query: String) : Command()
+    data class ChatGptImage(val subject: String) : Command()
     object Sleep : Command()
     object Wake : Command()
     object LastPhoto : Command()
@@ -69,6 +72,7 @@ object CommandParser {
         val tokens = t.split(" ")
 
         parseControl(t)?.let { return it }
+        parseChatGpt(t)?.let { return it }
         parseNotes(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
         parseVolume(t)?.let { return it }
@@ -78,6 +82,7 @@ object CommandParser {
         parseSettingsPage(t)?.let { return it }
         parseYouTube(t)?.let { return it }
         parseSearch(t)?.let { return it }
+        parseCloseApp(t)?.let { return it }
         parseOpenApp(t)?.let { return it }
 
         if (t.hasAny(words("কয়টা বাজে", "কটা বাজে", "সময় কত", "কত বাজে", "what time is it", "what's the time", "current time", "koyta baje", "koita baje"))) {
@@ -255,6 +260,39 @@ object CommandParser {
         if (!asks) return null
         val query = t.without(searchFiller + words("গুগলে", "গুগল", "google", "ইন্টারনেটে", "internet"))
         return if (query.isEmpty()) null else Command.Search(query)
+    }
+
+    private val gptNames = words(
+        "চ্যাট জিপিটিতে", "চ্যাটজিপিটিতে", "চ্যাট জিপিটি", "চ্যাটজিপিটি", "চ্যাট জিবিটি", "chat gpt", "chatgpt"
+    )
+
+    private fun parseChatGpt(t: String): Command? {
+        val name = gptNames.firstOrNull { t.contains(it) } ?: return null
+        var rest = t.replace(name, " ")
+        val picture = rest.hasAny(words("ছবি", "ফটো", "photo", "image", "picture")) &&
+            rest.hasAny(words("বানাও", "বানিয়ে", "তৈরি", "জেনারেট", "আঁকো", "generate", "banao", "make", "create"))
+        val asks = picture || rest.hasAny(words("সার্চ", "জিজ্ঞেস", "বলো", "লিখে", "search", "ask", "write"))
+        if (!asks) return null
+        val phrases = words(
+            "সার্চ দাও", "সার্চ করো", "সার্চ কর", "জিজ্ঞেস করো", "জেনারেট করে দাও", "জেনারেট করো",
+            "তৈরি করে দাও", "তৈরি করো", "বানিয়ে দাও", "বানাও", "search for", "search", "ask", "generate", "create", "make"
+        )
+        phrases.forEach { rest = rest.replace(it, " ") }
+        val drop = words("তে", "এ", "কে", "যে", "গিয়ে", "একটা", "একটি", "a", "an", "on", "in", "te", "করো", "দাও", "koro", "dao") +
+            if (picture) words("ছবি", "ফটো", "ছবির", "photo", "image", "picture", "of", "banao") else emptyList()
+        val query = normalize(rest).without(drop)
+        if (query.isEmpty()) return null
+        return if (picture) Command.ChatGptImage(query) else Command.AskChatGpt(query)
+    }
+
+    private fun parseCloseApp(t: String): Command? {
+        if (t.hasAny(words("অ্যালার্ম", "টাইমার", "alarm", "timer"))) return null
+        if (t in words("হোমে যাও", "হোম স্ক্রিনে যাও", "বের হয়ে যাও", "go home", "home screen", "close app")) {
+            return Command.CloseApp
+        }
+        val endings = words("বন্ধ করো", "বন্ধ করে দাও", "বন্ধ কর", "কেটে দাও", "close koro", "bondho koro", "bondho kore dao")
+        val closes = endings.any { t.endsWith(" $it") } || t.startsWith("close ")
+        return if (closes && t.split(" ").size <= 6) Command.CloseApp else null
     }
 
     private val politeWords = words("তো", "একটু", "প্লিজ", "আমার", "দয়া করে", "please", "ektu", "amar", "to")

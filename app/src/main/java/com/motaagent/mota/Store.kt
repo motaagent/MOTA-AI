@@ -5,7 +5,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** ai = true marks chat turns that may be sent to the AI again as context. */
-data class Message(val fromUser: Boolean, val text: String, val ai: Boolean = false)
+data class Message(
+    val fromUser: Boolean,
+    val text: String,
+    val ai: Boolean = false,
+    val time: Long = System.currentTimeMillis()
+)
 
 /** Everything is kept in the app's private storage on this phone. */
 class Store(context: Context) {
@@ -55,14 +60,14 @@ class Store(context: Context) {
         val array = JSONArray(prefs.getString("history", "[]"))
         List(array.length()) { i ->
             val item = array.getJSONObject(i)
-            Message(item.getBoolean("user"), item.getString("text"), item.optBoolean("ai"))
+            Message(item.getBoolean("user"), item.getString("text"), item.optBoolean("ai"), item.optLong("time"))
         }
     }.getOrDefault(emptyList())
 
     fun saveHistory(messages: List<Message>) {
         val array = JSONArray()
         messages.takeLast(MAX_HISTORY).forEach {
-            array.put(JSONObject().put("user", it.fromUser).put("text", it.text).put("ai", it.ai))
+            array.put(JSONObject().put("user", it.fromUser).put("text", it.text).put("ai", it.ai).put("time", it.time))
         }
         prefs.edit().putString("history", array.toString()).apply()
     }

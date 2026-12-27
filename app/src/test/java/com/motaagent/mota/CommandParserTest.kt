@@ -41,6 +41,15 @@ class CommandParserTest {
         assertTrue(parse("তুমি কখন ঘুমাও") is Command.Chat)
     }
 
+    @Test fun chatGptAndClose() {
+        val n = CommandParser::normalize
+        assertEquals(Command.AskChatGpt(n("বাংলাদেশের ইতিহাস")), parse("চ্যাটজিপিটিতে বাংলাদেশের ইতিহাস সার্চ দাও"))
+        assertEquals(Command.ChatGptImage(n("নদীর পাড়ে সূর্যাস্তের")), parse("চ্যাট জিপিটি তে নদীর পাড়ে সূর্যাস্তের একটা ছবি জেনারেট করো"))
+        assertEquals(Command.OpenApp(n("চ্যাটজিপিটি")), parse("চ্যাটজিপিটি ওপেন করো"))
+        assertEquals(Command.CloseApp, parse("ফেসবুক বন্ধ করো"))
+        assertEquals(Command.Torch(false), parse("টর্চ বন্ধ করো"))
+    }
+
     @Test fun alarms() {
         assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
         assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))

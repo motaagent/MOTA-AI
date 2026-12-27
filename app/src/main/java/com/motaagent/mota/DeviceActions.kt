@@ -28,7 +28,7 @@ class DeviceActions(private val context: Context) {
         "নগদ" to "nagad", "প্লে স্টোর" to "play store", "জিমেইল" to "gmail",
         "ফেইসবুক" to "facebook", "হোয়াটস আপ" to "whatsapp", "ওয়াটসঅ্যাপ" to "whatsapp",
         "ইউ টিউব" to "youtube", "সেটিং" to "settings", "ফোন" to "phone", "কন্টাক্ট" to "contacts",
-        "মেসেজ" to "messages", "ফাইল" to "files", "গুগল" to "google", "ম্যাপস" to "maps"
+        "মেসেজ" to "messages", "ফাইল" to "files", "গুগল" to "google", "ম্যাপস" to "maps", "চ্যাটজিপিটি" to "chatgpt", "চ্যাট জিপিটি" to "chatgpt"
     ).mapKeys { CommandParser.normalize(it.key).replace(" ", "") }
 
     /** Finds an installed app by its visible name. Returns label and launch intent. */
@@ -70,6 +70,17 @@ class DeviceActions(private val context: Context) {
     }
 
     fun open(intent: Intent) = start(intent)
+
+    /** Android does not let one app close another, so this returns to the home screen. */
+    fun goHome() = start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+
+    /** Puts the text into ChatGPT's message box; the user presses send. */
+    fun chatGpt(text: String) =
+        start(
+            Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, text)
+                .setPackage("com.openai.chatgpt")
+        ) || start(Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/?q=" + Uri.encode(text))))
 
     fun youtube(query: String) = start(
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)))
