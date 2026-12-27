@@ -22,9 +22,6 @@ class CommandParserTest {
     @Test fun assistantControls() {
         assertEquals(Command.Sleep, parse("তুমি অফ হয়ে যাও"))
         assertEquals(Command.Wake, parse("অন হয়ে যাও"))
-        assertEquals(Command.ReadMessages, parse("মেসেজ পড়ো"))
-        assertEquals(Command.Reply("i am coming"), parse("reply I am coming"))
-        assertEquals(Command.Reply(""), parse("রিপ্লাই লিখে দাও"))
         assertEquals(Command.LastPhoto, parse("আমার শেষ ছবি দেখো"))
         assertEquals(Command.AddTask("buy rice"), parse("add task buy rice"))
         assertEquals(Command.Remember("my name is rana"), parse("remember that my name is Rana"))

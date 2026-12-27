@@ -21,8 +21,6 @@ sealed class Command {
     data class Chat(val text: String) : Command()
     object Sleep : Command()
     object Wake : Command()
-    object ReadMessages : Command()
-    data class Reply(val text: String) : Command()
     object LastPhoto : Command()
     data class Remember(val text: String) : Command()
     data class AddTask(val text: String) : Command()
@@ -72,7 +70,6 @@ object CommandParser {
 
         parseControl(t)?.let { return it }
         parseNotes(t)?.let { return it }
-        parseMessages(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
         parseVolume(t)?.let { return it }
         parseTimerOrAlarm(t)?.let { return it }
@@ -128,15 +125,6 @@ object CommandParser {
         if (way != null) return Command.Navigate(t.removeSuffix(way).trim())
         afterAny(t, words("navigate to", "directions to"))?.takeIf { it.isNotEmpty() }?.let { return Command.Navigate(it) }
         return null
-    }
-
-    private fun parseMessages(t: String): Command? {
-        val read = words("মেসেজ পড়ো", "মেসেজ পড়ে শোনাও", "কি মেসেজ এসেছে", "কী মেসেজ এসেছে", "read message", "read messages", "read my messages")
-        if (t in read) return Command.ReadMessages
-        if (t in words("রিপ্লাই লিখে দাও", "মেসেজের উত্তর দাও", "মেসেজের রিপ্লাই দাও", "reply to the message")) {
-            return Command.Reply("")
-        }
-        return afterAny(t, words("রিপ্লাই দাও", "রিপ্লাই করো", "উত্তর পাঠাও", "reply"))?.let { Command.Reply(it) }
     }
 
     /** true = yes, false = no, null = neither. Used to confirm actions by voice. */

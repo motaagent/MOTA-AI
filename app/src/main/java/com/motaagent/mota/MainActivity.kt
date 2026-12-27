@@ -17,7 +17,6 @@ interface Host {
     fun toggleBackground()
     fun pickFiles()
     fun allowOverlay()
-    fun allowMessages()
     fun allowPhotos()
     fun voiceSettings()
 }
@@ -89,8 +88,6 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun allowOverlay() =
         openPage(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-
-    override fun allowMessages() = openPage(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
     override fun allowPhotos() {
         afterPermission = null

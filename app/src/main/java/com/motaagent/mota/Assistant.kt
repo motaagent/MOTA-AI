@@ -293,8 +293,6 @@ class Assistant(context: Context) {
                 answer("কাজটি তালিকায় যোগ করলাম।")
             }
             is Command.Navigate -> ask("ম্যাপে ${command.place} যাওয়ার রাস্তা খুলব?") { actions.navigate(command.place) }
-            Command.ReadMessages -> readMessages()
-            is Command.Reply -> reply(command.text)
             Command.LastPhoto -> lastPhoto()
         }
     }
@@ -342,38 +340,6 @@ class Assistant(context: Context) {
                 )
             }
         }.start()
-    }
-
-    private fun readMessages() {
-        val latest = MessageService.latest().take(3)
-        when {
-            !MessageService.enabled(app) -> answer("আগে Settings থেকে মেসেজ পড়ার অনুমতি দিন।")
-            latest.isEmpty() -> answer("নতুন কোনো মেসেজ পাইনি।")
-            else -> answer(latest.joinToString("\n") { "${it.app}, ${it.sender}: ${it.text}" })
-        }
-    }
-
-    /** Nothing is ever sent without the user's yes. */
-    private fun reply(text: String) {
-        val message = MessageService.latest().firstOrNull()
-        if (message == null) {
-            answer("উত্তর দেওয়ার মতো কোনো মেসেজ পাইনি।")
-            return
-        }
-        fun offer(draft: String) = ask("${message.sender}-কে পাঠাব: \"$draft\"?") {
-            val sent = MessageService.send(app, message, draft)
-            if (sent) answer("পাঠিয়ে দিলাম।")
-            sent
-        }
-        if (text.isNotEmpty()) {
-            offer(text)
-            return
-        }
-        ask("${message.sender}-এর মেসেজটি AI-কে পাঠিয়ে উত্তর লিখিয়ে নেব?") {
-            val prompt = "Write only a short, polite reply, in the same language, to this message: ${message.text}"
-            think({ key, model -> Gemini.reply(key, model, listOf(Message(true, prompt, ai = true))) }) { offer(it) }
-            true
-        }
     }
 
     private fun lastPhoto() {

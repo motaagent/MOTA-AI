@@ -343,7 +343,6 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier) 
         Spacer(Modifier.height(12.dp))
         Text("অনুমতি (যেটা দরকার শুধু সেটা দিন)", color = Cyan, fontWeight = FontWeight.Bold)
         OutlinedButton(onClick = host::allowOverlay) { Text("ভাসমান আইকন ও বাইরে থেকে App খোলা") }
-        OutlinedButton(onClick = host::allowMessages) { Text("মেসেজ পড়া ও উত্তর দেওয়া") }
         OutlinedButton(onClick = host::allowPhotos) { Text("ছবি (Gallery) দেখা") }
 
         Spacer(Modifier.height(12.dp))
