@@ -40,6 +40,14 @@ class Store(context: Context) {
         get() = prefs.getBoolean("ask_before_open", false)
         set(value) = prefs.edit().putBoolean("ask_before_open", value).apply()
 
+    var english: Boolean
+        get() = prefs.getBoolean("english", false)
+        set(value) = prefs.edit().putBoolean("english", value).apply()
+
+    var accent: Int
+        get() = prefs.getInt("accent", 0)
+        set(value) = prefs.edit().putInt("accent", value).apply()
+
     var memories: List<String>
         get() = readList("memories")
         set(value) = writeList("memories", value.takeLast(30))

@@ -50,6 +50,13 @@ class CommandParserTest {
         assertEquals(Command.Torch(false), parse("টর্চ বন্ধ করো"))
     }
 
+    @Test fun alarmExtras() {
+        assertEquals(Command.Alarm(14, 0), parse("আজকে দুপুর দুটার দিকে অ্যালার্ম দিবা"))
+        assertEquals(Command.CancelAlarm, parse("অ্যালার্ম বন্ধ করো"))
+        assertEquals(Command.ShowMota, parse("ওপেন হও"))
+        assertEquals(Command.LastPhoto, parse("স্ক্রিনশট দেখো"))
+    }
+
     @Test fun alarms() {
         assertEquals(Command.Alarm(7, 0), parse("সকাল ৭টায় অ্যালার্ম দাও"))
         assertEquals(Command.Alarm(19, 30), parse("সন্ধ্যা সাড়ে সাতটায় অ্যালার্ম দাও"))

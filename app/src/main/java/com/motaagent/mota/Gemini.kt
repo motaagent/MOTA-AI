@@ -29,8 +29,9 @@ object Gemini {
         else gemini(apiKey, model, history, memories, files)
 
     private fun persona(memories: List<String>) =
-        if (memories.isEmpty()) PERSONA
-        else PERSONA + " Facts the user asked you to remember: " + memories.joinToString("; ")
+        PERSONA +
+            (if (Ui.english) " The user chose English: always reply in English." else "") +
+            (if (memories.isEmpty()) "" else " Facts the user asked you to remember: " + memories.joinToString("; "))
 
     private fun gemini(
         apiKey: String,

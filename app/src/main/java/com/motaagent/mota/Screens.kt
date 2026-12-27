@@ -74,13 +74,14 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 private val Background = Color(0xFF070A1F)
-private val Violet = Color(0xFF8B6CFF)
+private val Accents = listOf(Color(0xFF8B6CFF), Color(0xFF00A8CC), Color(0xFF17A673), Color(0xFFE0488B))
+private val Violet: Color get() = Accents[Ui.accent.coerceIn(0, Accents.lastIndex)]
 private val Sky = Color(0xFF5AD1FF)
 private val Card = Color(0xFF161B36)
 private val Soft = Color(0xFFA9AECF)
 private val Red = Color(0xFFFF4D5E)
 
-private val MotaColors = darkColorScheme(
+private fun motaColors() = darkColorScheme(
     primary = Violet,
     onPrimary = Color.White,
     secondary = Sky,
@@ -105,7 +106,7 @@ private fun Modifier.card(onClick: (() -> Unit)? = null) =
 fun MotaScreen(assistant: Assistant, host: Host) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     val live = assistant.handsFree
-    MaterialTheme(colorScheme = MotaColors) {
+    MaterialTheme(colorScheme = motaColors()) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             Column(
                 modifier = Modifier
@@ -121,12 +122,12 @@ fun MotaScreen(assistant: Assistant, host: Host) {
                 val body = Modifier.weight(1f)
                 when (screen) {
                     Screen.HOME ->
-                        if (live) LiveVoice(assistant, host, body) else Home(assistant, body) { screen = it }
+                        if (live) LiveVoice(assistant, host, body) else Home(assistant, body)
                     Screen.CHAT -> Chat(assistant, body)
                     Screen.HISTORY -> History(assistant, body) { screen = Screen.CHAT }
-                    Screen.MEMORY -> Items("বলুন: \"মনে রাখো ...\"। গল্পের মাঝেও নিজে থেকে মনে রাখব।", assistant.memories, assistant::removeMemory, body)
-                    Screen.TASKS -> Items("বলুন: \"কাজ যোগ করো ...\"", assistant.tasks, assistant::removeTask, body)
-                    Screen.SETTINGS -> SettingsPanel(assistant, host, body)
+                    Screen.MEMORY -> Items(tr("বলুন: \"মনে রাখো ...\"। গল্পের মাঝেও নিজে থেকে মনে রাখব।", "Say: \"remember that ...\". I also note facts from our chats."), assistant.memories, assistant::removeMemory, body)
+                    Screen.TASKS -> Items(tr("বলুন: \"কাজ যোগ করো ...\"", "Say: \"add task ...\""), assistant.tasks, assistant::removeTask, body)
+                    Screen.SETTINGS -> SettingsPanel(assistant, host, body) { screen = it }
                 }
                 if (screen == Screen.CHAT || (screen == Screen.HOME && !live)) {
                     InputBar(assistant, host) { screen = Screen.CHAT }
@@ -135,10 +136,10 @@ fun MotaScreen(assistant: Assistant, host: Host) {
             assistant.pending?.let { pending ->
                 AlertDialog(
                     onDismissRequest = { assistant.confirm(false) },
-                    title = { Text("অনুমতি দিন") },
+                    title = { Text(tr("অনুমতি দিন", "Permission")) },
                     text = { Text(pending.question) },
-                    confirmButton = { Button(onClick = { assistant.confirm(true) }) { Text("হ্যাঁ") } },
-                    dismissButton = { TextButton(onClick = { assistant.confirm(false) }) { Text("না") } }
+                    confirmButton = { Button(onClick = { assistant.confirm(true) }) { Text(tr("হ্যাঁ", "Yes")) } },
+                    dismissButton = { TextButton(onClick = { assistant.confirm(false) }) { Text(tr("না", "No")) } }
                 )
             }
         }
@@ -160,7 +161,7 @@ private fun TopBar(screen: Screen, live: Boolean, open: (Screen) -> Unit) {
         Screen.CHAT -> "Chat"
         Screen.HISTORY -> "History"
         Screen.MEMORY -> "Memory"
-        Screen.TASKS -> "কাজের তালিকা"
+        Screen.TASKS -> tr("কাজের তালিকা", "Tasks")
         Screen.SETTINGS -> "Settings"
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -179,12 +180,17 @@ private fun TopBar(screen: Screen, live: Boolean, open: (Screen) -> Unit) {
 
 /** Two flowing lines, drawn faster and taller while MOTA is busy. */
 @Composable
-private fun Waves(mode: Mode, modifier: Modifier) {
+private fun Waves(mode: Mode, level: Float, modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "waves")
     val phase by transition.animateFloat(
         0f, 6.2832f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "phase"
     )
-    val strength = if (mode == Mode.IDLE) 0.25f else if (mode == Mode.THINKING) 0.5f else 1f
+    val strength = when (mode) {
+        Mode.IDLE -> 0.2f
+        Mode.THINKING -> 0.5f
+        Mode.LISTENING -> 0.15f + 0.85f * level
+        Mode.SPEAKING -> 1f
+    }
     Canvas(modifier) {
         listOf(Violet to 0f, Sky to 2.1f).forEach { (color, shift) ->
             val path = Path()
@@ -206,7 +212,7 @@ private fun LiveVoice(assistant: Assistant, host: Host, modifier: Modifier) {
         VideoOrb(assistant.mode, 280.dp, Background)
         Spacer(Modifier.height(16.dp))
         Text(assistant.status, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 3)
-        Waves(assistant.mode, Modifier.fillMaxWidth().height(70.dp))
+        Waves(assistant.mode, assistant.level, Modifier.fillMaxWidth().height(70.dp))
         assistant.messages.lastOrNull()?.let {
             Text(it.text, color = Soft, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
@@ -223,41 +229,16 @@ private fun LiveVoice(assistant: Assistant, host: Host, modifier: Modifier) {
 }
 
 @Composable
-private fun Home(assistant: Assistant, modifier: Modifier, open: (Screen) -> Unit) {
-    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val greeting = when (hour) {
-        in 5..11 -> "শুভ সকাল"
-        in 12..15 -> "শুভ দুপুর"
-        in 16..18 -> "শুভ বিকেল"
-        else -> "শুভ সন্ধ্যা"
-    }
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        VideoOrb(assistant.mode, 210.dp, Background)
-        Text("$greeting, কী করতে পারি?", fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Text(assistant.status, color = Soft, fontSize = 13.sp)
-        Spacer(Modifier.height(16.dp))
-        Suggestion("💬", "গল্প করি", "আজ কেমন গেল, বলুন") { assistant.handle("আমার সাথে একটু গল্প করো") }
-        Suggestion("✅", "কাজের তালিকা", "${assistant.tasks.size}টি কাজ") { open(Screen.TASKS) }
-        Suggestion("🧠", "Memory", "${assistant.memories.size}টি কথা মনে আছে") { open(Screen.MEMORY) }
-    }
-}
-
-@Composable
-private fun Suggestion(icon: String, title: String, detail: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).card(onClick),
-        verticalAlignment = Alignment.CenterVertically
+private fun Home(assistant: Assistant, modifier: Modifier) {
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            Modifier.size(42.dp).background(Color(0xFF2B2660), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) { Text(icon, fontSize = 20.sp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold)
-            Text(detail, color = Soft, fontSize = 13.sp)
-        }
-        Text("›", color = Soft, fontSize = 24.sp)
+        VideoOrb(assistant.mode, 270.dp, Background)
+        Spacer(Modifier.height(12.dp))
+        Text(tr("MOTA-কে জিজ্ঞেস করুন", "Ask MOTA"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(assistant.status, color = Soft, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -279,7 +260,7 @@ private fun InputBar(assistant: Assistant, host: Host, onSent: () -> Unit) {
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
-            placeholder = { Text("MOTA-কে লিখুন...") },
+            placeholder = { Text(tr("MOTA-কে লিখুন...", "Message MOTA...")) },
             shape = RoundedCornerShape(28.dp),
             modifier = Modifier.weight(1f),
             maxLines = 3
@@ -301,7 +282,7 @@ private fun InputBar(assistant: Assistant, host: Host, onSent: () -> Unit) {
             Text(if (assistant.language == "bn-BD") "ভাষা: বাংলা" else "Language: English", color = Sky)
         }
         TextButton(onClick = host::toggleBackground, contentPadding = PaddingValues(4.dp)) {
-            Text(if (assistant.background) "ব্যাকগ্রাউন্ড বন্ধ করো" else "ব্যাকগ্রাউন্ডে চালু করো", color = Sky)
+            Text(if (assistant.background) tr("ব্যাকগ্রাউন্ড বন্ধ করো", "Stop background") else tr("ব্যাকগ্রাউন্ডে চালু করো", "Run in background"), color = Sky)
         }
     }
 }
@@ -334,7 +315,7 @@ private fun Chat(assistant: Assistant, modifier: Modifier) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state) {
             items(messages) { Bubble(it) }
         }
-        Text(if (assistant.mode == Mode.THINKING) "ভাবছি..." else "লেখায় চাপ দিলে Copy হবে", color = Soft, fontSize = 12.sp)
+        Text(if (assistant.mode == Mode.THINKING) tr("ভাবছি...", "Thinking...") else tr("লেখায় চাপ দিলে Copy হবে", "Tap a message to copy it"), color = Soft, fontSize = 12.sp)
     }
 }
 
@@ -348,7 +329,7 @@ private fun History(assistant: Assistant, modifier: Modifier, openChat: () -> Un
         .reversed()
     Column(modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = search, onValueChange = { search = it }, placeholder = { Text("🔍 খুঁজুন") },
+            value = search, onValueChange = { search = it }, placeholder = { Text(tr("🔍 খুঁজুন", "🔍 Search")) },
             shape = CardShape, singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(10.dp))
@@ -361,20 +342,20 @@ private fun History(assistant: Assistant, modifier: Modifier, openChat: () -> Un
             }
         }
         OutlinedButton(onClick = { confirming = true }, enabled = assistant.messages.isNotEmpty()) {
-            Text("History মুছুন")
+            Text(tr("History মুছুন", "Clear history"))
         }
     }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            text = { Text("সব কথোপকথন মুছে ফেলব? এটি ফেরত আনা যাবে না।") },
+            text = { Text(tr("সব কথোপকথন মুছে ফেলব? এটি ফেরত আনা যাবে না।", "Delete all conversations? This cannot be undone.")) },
             confirmButton = {
                 Button(onClick = {
                     assistant.clearHistory()
                     confirming = false
-                }) { Text("মুছুন") }
+                }) { Text(tr("মুছুন", "Delete")) }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("না") } }
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(tr("না", "No")) } }
         )
     }
 }
@@ -400,16 +381,37 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier) {
+private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, open: (Screen) -> Unit) {
     var key by remember { mutableStateOf(assistant.store.apiKey) }
     var model by remember { mutableStateOf(assistant.store.model) }
     var saved by remember { mutableStateOf("") }
     var askFirst by remember { mutableStateOf(assistant.store.askBeforeOpen) }
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Section("AI (Groq বা Gemini)")
+        Row {
+            OutlinedButton(onClick = { open(Screen.TASKS) }) { Text(tr("কাজের তালিকা", "Tasks")) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { open(Screen.MEMORY) }) { Text("Memory") }
+        }
+        Section("ভাষা / Language")
+        Row {
+            OutlinedButton(onClick = { assistant.changeUiLanguage(false) }) { Text(if (Ui.english) "বাংলা" else "✓ বাংলা") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { assistant.changeUiLanguage(true) }) { Text(if (Ui.english) "✓ English" else "English") }
+        }
+        Section(tr("রং", "Colour"))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Accents.forEachIndexed { index, color ->
+                RoundButton(if (Ui.accent == index) "✓" else "", color) { assistant.changeAccent(index) }
+            }
+        }
+        Section("AI (Groq / Gemini)")
         Text(
-            "gsk_ দিয়ে শুরু হলে Groq, নাহলে Gemini ব্যবহার হবে। Key এই ফোনে রাখা হয়। আপনার কথা, ছবি, ফাইল ও " +
-                "Memory ওই কোম্পানির সার্ভারে যায়, তাই গোপন কিছু বলবেন না।",
+            tr(
+                "gsk_ দিয়ে শুরু হলে Groq, নাহলে Gemini ব্যবহার হবে। Key এই ফোনে রাখা হয়। আপনার কথা, ছবি, ফাইল ও " +
+                    "Memory ওই কোম্পানির সার্ভারে যায়, তাই গোপন কিছু বলবেন না।",
+                "A key starting with gsk_ uses Groq, otherwise Gemini. Your messages, files and memory are sent " +
+                    "to that company, so do not share secrets."
+            ),
             fontSize = 13.sp, color = Soft
         )
         OutlinedTextField(
@@ -418,36 +420,36 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier) 
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = model, onValueChange = { model = it }, label = { Text("Gemini Model (Groq-এ লাগে না)") },
+            value = model, onValueChange = { model = it }, label = { Text(tr("Gemini Model (Groq-এ লাগে না)", "Gemini model (not used by Groq)")) },
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = {
             assistant.store.apiKey = key
             assistant.store.model = model
-            saved = "সংরক্ষণ করা হলো।"
+            saved = tr("সংরক্ষণ করা হলো।", "Saved.")
         }) { Text("Save") }
         Text(saved, color = Sky, fontSize = 13.sp)
 
-        Section("অনুমতি")
-        OutlinedButton(onClick = host::allowOverlay) { Text("ভাসমান আইকন ও বাইরে থেকে App খোলা") }
-        OutlinedButton(onClick = host::allowPhotos) { Text("ছবি (Gallery) দেখা") }
+        Section(tr("অনুমতি", "Permissions"))
+        OutlinedButton(onClick = host::allowOverlay) { Text(tr("ভাসমান আইকন ও বাইরে থেকে App খোলা", "Floating icon and opening apps")) }
+        OutlinedButton(onClick = host::allowPhotos) { Text(tr("ছবি (Gallery) দেখা", "Photo access")) }
 
-        Section("App খোলার আগে জিজ্ঞেস করবে")
+        Section(tr("App খোলার আগে জিজ্ঞেস করবে", "Ask before opening apps"))
         Switch(checked = askFirst, onCheckedChange = {
             askFirst = it
             assistant.store.askBeforeOpen = it
         })
-        Section("শুধু \"ওই মোটা / Hey MOTA\" বললে সাড়া দেবে")
+        Section(tr("শুধু \"ওই মোটা / Hey MOTA\" বললে সাড়া দেবে", "Respond only to \"Hey MOTA\""))
         Switch(checked = assistant.wakeWord, onCheckedChange = assistant::changeWakeWord)
 
-        Section("কণ্ঠ")
+        Section(tr("কণ্ঠ", "Voice"))
         Row {
             OutlinedButton(onClick = {
                 assistant.status = assistant.speaker.nextVoice()
                 assistant.speaker.speak(INTRO)
-            }) { Text("কণ্ঠ বদলাও") }
+            }) { Text(tr("কণ্ঠ বদলাও", "Change voice")) }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = host::voiceSettings) { Text("কণ্ঠের Settings") }
+            OutlinedButton(onClick = host::voiceSettings) { Text(tr("কণ্ঠের Settings", "Voice settings")) }
         }
         Text(assistant.status, fontSize = 13.sp, color = Soft)
     }

@@ -77,6 +77,15 @@ class Speaker(
     fun speak(text: String): Boolean {
         if (!ready) return false
         utterance++
+        // Text without Bengali letters is read with an English voice.
+        tts?.let { engine ->
+            if (text.none { it in '\u0980'..'\u09FF' }) {
+                engine.language = Locale.US
+            } else if (engine.voice?.locale?.language != "bn") {
+                engine.language = Locale("bn", "BD")
+                (voices.firstOrNull { it.name == store.voiceName } ?: voices.firstOrNull())?.let { engine.voice = it }
+            }
+        }
         return tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, utterance.toString()) == TextToSpeech.SUCCESS
     }
 

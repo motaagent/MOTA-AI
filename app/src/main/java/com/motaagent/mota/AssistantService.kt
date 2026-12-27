@@ -12,6 +12,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
@@ -48,13 +50,14 @@ class AssistantService : Service() {
         }
         assistant.switchBackground(true)
         showBubble()
+        assistant.onNotice = ::showPanel
         return START_NOT_STICKY
     }
 
     private fun notification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel("mota", "MOTA চালু আছে", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel("mota", "MOTA", NotificationManager.IMPORTANCE_LOW)
         )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
@@ -64,12 +67,61 @@ class AssistantService : Service() {
         )
         return Notification.Builder(this, "mota")
             .setSmallIcon(R.drawable.ic_foreground)
-            .setContentTitle("MOTA শুনছে")
-            .setContentText("বন্ধ করতে নিচের বোতাম চাপুন")
+            .setContentTitle(tr("MOTA শুনছে", "MOTA is listening"))
+            .setContentText(tr("বন্ধ করতে নিচের বোতাম চাপুন", "Use the button below to stop"))
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "বন্ধ করো", stop).build())
+            .addAction(Notification.Action.Builder(null, tr("বন্ধ করো", "Stop"), stop).build())
             .setOngoing(true)
             .build()
+    }
+
+    private var panel: TextView? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val hidePanel = Runnable { removePanel() }
+
+    /** Slides a card in from the side for a few seconds, so the user sees MOTA respond. */
+    private fun showPanel(text: String) {
+        if (!Settings.canDrawOverlays(this)) return
+        val windows = getSystemService(WindowManager::class.java)
+        val density = resources.displayMetrics.density
+        val view = panel ?: TextView(this).apply {
+            textSize = 15f
+            maxLines = 4
+            setTextColor(Color.WHITE)
+            val pad = (14 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#F22B1F6B"), Color.parseColor("#F2102A5C"))
+            ).apply {
+                cornerRadius = 24 * density
+                setStroke((2 * density).toInt(), Color.parseColor("#5AD1FF"))
+            }
+        }
+        view.text = "✨ MOTA\n$text"
+        if (panel == null) {
+            val params = WindowManager.LayoutParams(
+                (250 * density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                x = (8 * density).toInt()
+                alpha = 0.8f
+            }
+            if (!runCatching { windows.addView(view, params) }.isSuccess) return
+            panel = view
+            view.translationX = 250 * density
+            view.animate().translationX(0f).setDuration(250).start()
+        }
+        main.removeCallbacks(hidePanel)
+        main.postDelayed(hidePanel, 6000)
+    }
+
+    private fun removePanel() {
+        panel?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
+        panel = null
     }
 
     /** A small draggable icon over other apps; tapping it opens MOTA. */
@@ -126,6 +178,9 @@ class AssistantService : Service() {
     }
 
     override fun onDestroy() {
+        assistant.onNotice = null
+        main.removeCallbacks(hidePanel)
+        removePanel()
         bubble?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         bubble = null
         assistant.switchBackground(false)

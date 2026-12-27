@@ -20,6 +20,8 @@ sealed class Command {
     data class Dial(val number: String) : Command()
     data class Chat(val text: String) : Command()
     object CloseApp : Command()
+    object CancelAlarm : Command()
+    object ShowMota : Command()
     data class AskChatGpt(val query: String) : Command()
     data class ChatGptImage(val subject: String) : Command()
     object Sleep : Command()
@@ -72,6 +74,14 @@ object CommandParser {
         val tokens = t.split(" ")
 
         parseControl(t)?.let { return it }
+        if (t.hasAny(words("অ্যালার্ম", "এলার্ম", "alarm")) &&
+            t.hasAny(words("বাতিল", "বন্ধ", "cancel", "stop", "off"))
+        ) {
+            return Command.CancelAlarm
+        }
+        if (t in words("ওপেন হও", "ওপেন হয়ে যাও", "সামনে আসো", "open hou", "open hoye jao", "open yourself", "show yourself")) {
+            return Command.ShowMota
+        }
         parseChatGpt(t)?.let { return it }
         parseNotes(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
@@ -126,7 +136,7 @@ object CommandParser {
             ?.takeIf { it.isNotEmpty() }?.let { return Command.Remember(it) }
         afterAny(t, words("কাজ যোগ করো", "টাস্ক যোগ করো", "add task", "add a task"))
             ?.takeIf { it.isNotEmpty() }?.let { return Command.AddTask(it) }
-        if (t.hasAny(words("শেষ ছবি", "শেষ ফটো", "সর্বশেষ ছবি", "last photo", "latest photo"))) return Command.LastPhoto
+        if (t.hasAny(words("শেষ ছবি", "শেষ ফটো", "স্ক্রিনশট দেখো", "screenshot dekho", "সর্বশেষ ছবি", "last photo", "latest photo"))) return Command.LastPhoto
         val way = words("যাওয়ার রাস্তা দেখাও", "যাওয়ার রাস্তা", "এর রাস্তা দেখাও").firstOrNull { t.endsWith(" $it") }
         if (way != null) return Command.Navigate(t.removeSuffix(way).trim())
         afterAny(t, words("navigate to", "directions to"))?.takeIf { it.isNotEmpty() }?.let { return Command.Navigate(it) }
@@ -161,12 +171,12 @@ object CommandParser {
     }
 
     private val numberWords: Map<String, Int> = listOf(
-        "এক" to 1, "দুই" to 2, "তিন" to 3, "চার" to 4, "পাঁচ" to 5, "ছয়" to 6,
+        "এক" to 1, "দুই" to 2, "দু" to 2, "তিন" to 3, "চার" to 4, "পাঁচ" to 5, "ছয়" to 6,
         "সাত" to 7, "আট" to 8, "নয়" to 9, "দশ" to 10, "এগারো" to 11, "বারো" to 12,
         "পনেরো" to 15, "বিশ" to 20, "ত্রিশ" to 30
     ).associate { normalize(it.first) to it.second }
 
-    private val clockSuffixes = words("টায়", "টার", "টা")
+    private val clockSuffixes = words("টায়", "টার", "টা", "টোয়", "টোর", "টো")
 
     /** "সাতটায়" -> "7 টায়" so that spoken number words behave like digits. */
     private fun digitsForWords(t: String): String = t.split(" ").joinToString(" ") { token ->
