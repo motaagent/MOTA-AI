@@ -6,6 +6,8 @@ import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.net.Uri
+import java.util.Calendar
 import android.speech.SpeechRecognizer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +39,7 @@ class Assistant(context: Context) {
         Ui.colors = store.colors
         Talk.current = Talk.values().firstOrNull { it.code == store.language } ?: Talk.BENGALI
         store.migrateKey()
+        CommandParser.nickname = store.nickname
     }
     private val actions = DeviceActions(context)
     private val listener = Listener(context)
@@ -102,7 +105,7 @@ class Assistant(context: Context) {
             status = label
             if (!introduced) {
                 introduced = true
-                say(INTRO)
+                say(greeting())
             }
         },
         onProblem = { status = it },
@@ -117,6 +120,48 @@ class Assistant(context: Context) {
             }
         }
     )
+
+    var nickname by mutableStateOf(store.nickname)
+        private set
+
+    /** Set by the screen, which is the only place a camera can be opened from. */
+    var onCamera: (() -> Unit)? = null
+
+    fun changeNickname(name: String) {
+        nickname = name.trim()
+        store.nickname = nickname
+        CommandParser.nickname = nickname
+    }
+
+    /** After a few hours away MOTA asks how the boss is. */
+    private fun greeting(): String {
+        val last = store.lastSeen
+        store.lastSeen = System.currentTimeMillis()
+        if (last == 0L || System.currentTimeMillis() - last < 3 * 3600_000L) return INTRO
+        return say4("বস, অনেকক্ষণ পর এলেন। এতক্ষণ কী করছিলেন? কোনো সমস্যা হয়নি তো?",
+            "Boss, it has been a while. What were you doing? Is everything all right?",
+            "बॉस, काफ़ी देर बाद आए। क्या कर रहे थे? सब ठीक है न?",
+            "باس، کافی دیر بعد آئے۔ کیا کر رہے تھے؟ سب ٹھیک ہے نا؟")
+    }
+
+    fun look(uri: Uri) {
+        Thread {
+            val photo = Attachments.read(app, uri)
+            main.post {
+                if (photo == null) answer(tr("বস, ছবিটা নিতে পারলাম না।", "Boss, I could not read the photo."))
+                else chat("এই ছবিতে কী দেখছ, বলো।", listOf(photo))
+            }
+        }.start()
+    }
+
+    fun openCamera() {
+        val camera = onCamera
+        when {
+            !store.camera -> answer(tr("বস, আগে সেটিংসে ক্যামেরা চালু করুন।", "Boss, turn the camera on in Settings first."))
+            camera == null || !visible -> answer(tr("বস, অ্যাপটা খুলে বলুন।", "Boss, open the app first."))
+            else -> camera()
+        }
+    }
 
     private val listenTask = Runnable { listenOnce() }
     private var bargeTask = Runnable {}
@@ -419,6 +464,10 @@ class Assistant(context: Context) {
             return
         }
         add(Message(true, text))
+        execute(command)
+    }
+
+    private fun execute(command: Command) {
         when (command) {
             Command.Time -> answer(say4("এখন সময় " + now("h:mm a") + "।", "It is " + now("h:mm a") + ".", "अभी समय है " + now("h:mm a") + "।", "ابھی وقت ہے " + now("h:mm a") + "۔"))
             Command.Date -> answer(say4("আজ " + now("EEEE, d MMMM yyyy") + "।", "Today is " + now("EEEE, d MMMM yyyy") + ".", "आज " + now("EEEE, d MMMM yyyy") + " है।", "آج " + now("EEEE, d MMMM yyyy") + " ہے۔"))
@@ -426,7 +475,11 @@ class Assistant(context: Context) {
             Command.Identity -> answer(say4("আমি মোটা, আপনার ব্যক্তিগত সহকারী।", "I am MOTA, your personal assistant.", "मैं मोटा हूँ, आपका निजी सहायक।", "میں موٹا ہوں، آپ کا ذاتی معاون۔"))
             is Command.Torch -> done(actions.torch(command.on), if (command.on) say4("টর্চ জ্বালালাম।", "Torch on.", "टॉर्च चालू।", "ٹارچ آن۔") else say4("টর্চ বন্ধ করলাম।", "Torch off.", "टॉर्च बंद।", "ٹارچ بند۔"))
             is Command.Volume -> done(actions.volume(command.up), if (command.up) say4("ভলিউম বাড়ালাম।", "Volume up.", "आवाज़ बढ़ा दी।", "آواز بڑھا دی۔") else say4("ভলিউম কমালাম।", "Volume down.", "आवाज़ कम कर दी।", "آواز کم کر دی۔"))
-            is Command.YouTube -> openNow(tr("ইউটিউব", "YouTube")) {
+            is Command.YouTube -> openNow(
+                tr("ইউটিউব", "YouTube"),
+                say4("বস, ইউটিউবে ${command.query} সার্চ দিচ্ছি।", "Boss, searching YouTube for ${command.query}.",
+                    "बॉस, यूट्यूब पर ${command.query} खोज रहा हूँ।", "باس، یوٹیوب پر ${command.query} تلاش کر رہا ہوں۔")
+            ) {
                 if (command.play) actions.playSong(command.query) else actions.youtube(command.query)
             }
             is Command.SendMessage -> openNow(if (command.whatsApp) "WhatsApp" else tr("মেসেজ", "Messages")) {
@@ -458,19 +511,7 @@ class Assistant(context: Context) {
             is Command.Timer -> ask(say4("${command.seconds / 60} মিনিট ${command.seconds % 60} সেকেন্ডের টাইমার দেব?", "Set a ${command.seconds / 60} min ${command.seconds % 60} sec timer?", "${command.seconds / 60} मिनट ${command.seconds % 60} सेकंड का टाइमर लगाऊँ?", "${command.seconds / 60} منٹ ${command.seconds % 60} سیکنڈ کا ٹائمر لگاؤں؟")) {
                 actions.timer(command.seconds)
             }
-            is Command.Reminder -> {
-                val hour = command.hour
-                val minute = command.minute
-                if (hour != null && minute != null) {
-                    val tomorrow = command.text.contains(CommandParser.normalize("আগামীকাল")) || command.text.contains("tomorrow")
-                    done(
-                        Alarms.set(app, hour, minute, command.text, tomorrow),
-                        say4("${clock(hour, minute)}-এ মনে করিয়ে দেব।", "I will remind you at ${clock(hour, minute)}.", "${clock(hour, minute)} बजे याद दिलाऊँगा।", "${clock(hour, minute)} بجے یاد دلاؤں گا۔")
-                    )
-                } else {
-                    answer(say4("কয়টায় মনে করাব, সময়সহ বলুন।", "Tell me the time for the reminder.", "याद दिलाने का समय बताइए।", "یاد دہانی کا وقت بتائیں۔"))
-                }
-            }
+            is Command.Reminder -> remind(command)
             is Command.SystemSettings -> ask(say4("ফোনের সেটিংস খুলব?", "Open phone settings?", "फ़ोन की सेटिंग खोलूँ?", "فون کی سیٹنگز کھولوں؟")) { actions.settings(command.page) }
             is Command.Dial -> ask(say4("${command.number} নম্বরটি ডায়ালারে খুলব?", "Open ${command.number} in the dialer?", "${command.number} डायलर में खोलूँ?", "${command.number} ڈائلر میں کھولوں؟")) { actions.dial(command.number) }
             is Command.Chat -> Unit
@@ -494,6 +535,7 @@ class Assistant(context: Context) {
             }
             is Command.Navigate -> ask(say4("ম্যাপে ${command.place} যাওয়ার রাস্তা খুলব?", "Open directions to ${command.place} in Maps?", "मैप में ${command.place} का रास्ता खोलूँ?", "میپ میں ${command.place} کا راستہ کھولوں؟")) { actions.navigate(command.place) }
             Command.LastPhoto -> lastPhoto()
+            Command.Camera -> openCamera()
             Command.CloseApp ->
                 openNow(tr("হোম স্ক্রিন", "home screen")) { actions.goHome() }
             is Command.AskChatGpt -> openNow("ChatGPT") { actions.chatGpt(command.query) }
@@ -514,7 +556,16 @@ class Assistant(context: Context) {
         add(Message(true, shown, ai = true))
         val history = messages
         val memory = memories
-        think({ keys -> Ai.reply(keys, history, memory, files) }) { answer(remember(it), ai = true) }
+        think({ keys -> Ai.reply(keys, history, memory, files) }) { reply ->
+            val order = reply.trim().lines().first().trim()
+            val command = if (files.isEmpty() && order.startsWith("CMD:")) CommandParser.parse(order.removePrefix("CMD:")) else null
+            when (command) {
+                null -> answer(remember(reply), ai = true)
+                is Command.YouTube, is Command.OpenApp, is Command.Search, is Command.SendMessage, is Command.Alarm,
+                is Command.Reminder, is Command.Timer, is Command.Torch, is Command.Volume, is Command.Navigate -> execute(command)
+                else -> answer(order.removePrefix("CMD:").trim(), ai = true)
+            }
+        }
     }
 
     /** Saves the facts the AI marked and removes those lines from the spoken answer. */
@@ -527,6 +578,37 @@ class Assistant(context: Context) {
             store.memories = memories
         }
         return rest.joinToString("\n").trim().ifEmpty { say4("মনে রাখলাম।", "I will remember that.", "याद रखूँगा।", "یاد رکھوں گا۔") }
+    }
+
+    private fun remind(command: Command.Reminder) {
+        val time = Calendar.getInstance()
+        val delay = CommandParser.delaySeconds(command.text)
+        val hour: Int
+        val minute: Int
+        if (delay != null) {
+            time.add(Calendar.SECOND, delay + 59)
+            hour = time.get(Calendar.HOUR_OF_DAY)
+            minute = time.get(Calendar.MINUTE)
+        } else {
+            val said = command.hour
+            minute = command.minute ?: 0
+            if (said == null) {
+                answer(say4("বস, কয়টায় বলব?", "Boss, at what time?", "बॉस, कितने बजे?", "باس، کتنے بجے؟"))
+                return
+            }
+            // "5টায়" without morning or evening means whichever comes first.
+            val now = time.get(Calendar.HOUR_OF_DAY) * 60 + time.get(Calendar.MINUTE)
+            val exact = listOf("সকাল", "ভোর", "রাত", "দুপুর", "বিকাল", "বিকেল", "সন্ধ্যা", "morning", "evening", "am", "pm")
+                .any { command.text.split(" ").contains(CommandParser.normalize(it)) }
+            hour = if (!exact && said in 1..11 && said * 60 + minute <= now && (said + 12) * 60 + minute > now) said + 12 else said
+        }
+        val tomorrow = command.text.contains(CommandParser.normalize("আগামীকাল")) || command.text.contains("tomorrow")
+        val at = clock(hour, minute)
+        done(
+            Alarms.set(app, hour, minute, command.text, tomorrow),
+            say4("ঠিক আছে বস, $at-এ বলব।", "Okay boss, I will tell you at $at.",
+                "ठीक है बॉस, $at बजे बताऊँगा।", "ٹھیک ہے باس، $at بجے بتاؤں گا۔")
+        )
     }
 
     private fun chatGptImage(subject: String) {
@@ -580,11 +662,11 @@ class Assistant(context: Context) {
     }
 
     /** For harmless actions the user just asked for by name. */
-    private fun openNow(name: String, run: () -> Boolean) {
+    private fun openNow(name: String, message: String? = null, run: () -> Boolean) {
         if (!visible && !Settings.canDrawOverlays(app)) {
             answer(say4("অ্যাপের বাইরে থেকে কিছু খুলতে সেটিংসে ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app.", "सेटिंग में फ़्लोटिंग आइकन की अनुमति दीजिए।", "سیٹنگز میں فلوٹنگ آئیکن کی اجازت دیں۔"))
         } else {
-            done(run(), say4("$name খুলছি।", "Opening $name.", "$name खोल रहा हूँ।", "$name کھول رہا ہوں۔"))
+            done(run(), message ?: say4("বস, $name খুলছি।", "Boss, opening $name.", "बॉस, $name खोल रहा हूँ।", "باس، $name کھول رہا ہوں۔"))
         }
     }
 

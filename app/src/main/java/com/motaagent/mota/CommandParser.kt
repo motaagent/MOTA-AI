@@ -28,6 +28,7 @@ sealed class Command {
     object Sleep : Command()
     object Wake : Command()
     object LastPhoto : Command()
+    object Camera : Command()
     data class Remember(val text: String) : Command()
     data class AddTask(val text: String) : Command()
     data class Navigate(val place: String) : Command()
@@ -60,10 +61,16 @@ object CommandParser {
         "হেই মোটা", "হে মোটা", "হাই মোটা"
     )
 
+    /** A second name the user chose for calling the assistant. */
+    var nickname = ""
+
     /** Returns the words after the wake phrase, or null when no wake phrase was said. */
     fun afterWakeWord(text: String): String? {
         val clean = normalize(text)
-        for (phrase in wakePhrases) {
+        val name = normalize(nickname)
+        val own = if (name.isEmpty()) emptyList()
+        else words("hey", "oi", "ওই", "ঐ", "এই", "হেই", "হে", "হাই").map { "$it $name" } + name
+        for (phrase in wakePhrases + own) {
             val start = clean.indexOf(phrase)
             if (start >= 0) return clean.substring(start + phrase.length).trim()
         }
@@ -84,6 +91,9 @@ object CommandParser {
             return Command.ShowMota
         }
         parseChatGpt(t)?.let { return it }
+        if (t.hasAny(words("ক্যামেরা দিয়ে দেখ", "ক্যামেরায় দেখ", "সামনে কি আছে দেখ", "সামনে কী আছে দেখ", "look through camera", "camera diye dekho"))) {
+            return Command.Camera
+        }
         parseNotes(t)?.let { return it }
         parseMessage(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
@@ -272,8 +282,22 @@ object CommandParser {
         return Command.Alarm(clock.first, clock.second)
     }
 
+    /** Seconds meant by "১০ মিনিট পরে" or "in 2 hours", or null. */
+    fun delaySeconds(input: String): Int? {
+        val t = digitsForWords(normalize(input))
+        val match = Regex("(\\d+) ?(মিনিট|ঘণ্টা|ঘন্টা|minutes?|hours?) ?(পর|বাদে|later)").find(t)
+            ?: Regex("in (\\d+) ?(minutes?|hours?)").find(t) ?: return null
+        val amount = match.groupValues[1].toIntOrNull()?.takeIf { it in 1..1000 } ?: return null
+        val unit = match.groupValues[2]
+        return amount * if (unit.startsWith("hour") || unit.startsWith("ঘ")) 3600 else 60
+    }
+
     private fun parseReminder(t: String): Command? {
-        if (!t.hasAny(words("রিমাইন্ডার", "মনে করিয়ে", "remind me", "reminder"))) return null
+        val asked = t.hasAny(words("রিমাইন্ডার", "মনে করিয়ে", "remind me", "reminder"))
+        val tell = t.hasAny(words("বলবা", "বলবে", "বলিও", "বলে দিবা", "ডাকবা", "ডাক দিবা", "ডেকে দিবা", "ডেকে দিও", "জানাবা", "মনে করাবা", "তুলে দিবা"))
+        if (delaySeconds(t) != null && (asked || tell)) return Command.Reminder(t, null, null)
+        val timed = Regex("\\d ?(টায়|টার|টা|টোয়|টোর)".let { normalize(it) }).containsMatchIn(digitsForWords(t))
+        if (!asked && !(tell && timed)) return null
         val clock = parseClock(t)
         return Command.Reminder(t, clock?.first, clock?.second)
     }
@@ -297,7 +321,7 @@ object CommandParser {
     private val searchFiller = words(
         "সার্চ", "খুঁজে", "খোঁজ", "খোঁজো", "করো", "কর", "করুন", "দাও", "দেখাও", "চালাও", "বাজাও",
         "search", "for", "on", "in", "please", "open", "খোলো", "খুলো", "খুলে", "ওপেন", "থেকে", "এ", "তে",
-        "করে", "করুন", "করবে", "দিয়ে", "দে", "দিন", "দেন", "দিবা", "গিয়ে", "যাও", "একটা", "একটি", "আমাকে", "চালু"
+        "করে", "করবে", "দিয়ে", "দে", "দিন", "দেন", "দিবা", "গিয়ে", "যাও", "একটা", "একটি", "আমাকে", "চালু", "অন", "তো", "একটু", "প্লিজ", "বস", "মোটা"
     )
 
     private val playWords = words("চালাও", "চালান", "বাজাও", "বাজান", "শোনাও", "শুনাও", "প্লে", "play", "chalao", "bajao", "shonao")
@@ -308,7 +332,8 @@ object CommandParser {
         val tokens = t.split(" ")
         val song = tokens.any { token -> words("গান", "gaan", "song", "music").any { token.startsWith(it) } }
         if (!t.hasAny(names) && !song) return null
-        val play = tokens.any { it in playWords }
+        val play = tokens.any { it in playWords } ||
+            t.hasAny(words("অন করো", "অন করে", "চালু করো", "চালু করে দাও"))
         if (!play && !t.hasAny(words("সার্চ", "খুঁজ", "খোঁজ", "দেখাও", "search"))) return null
         val query = t.without(searchFiller + playWords + names)
         return if (query.isEmpty()) null else Command.YouTube(query, play)

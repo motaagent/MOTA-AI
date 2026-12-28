@@ -86,6 +86,16 @@ class CommandParserTest {
         assertEquals(Command.OpenApp(CommandParser.normalize("ক্লড")), parse("ক্লড খুলে দিবা"))
     }
 
+    @Test fun spokenReminders() {
+        val five = parse("পাঁচটার দিকে আমাকে বলবা") as Command.Reminder
+        assertEquals(5, five.hour)
+        assertTrue(parse("১০ মিনিট পরে আমাকে বলবা") is Command.Reminder)
+        assertEquals(600, CommandParser.delaySeconds("১০ মিনিট পরে আমাকে বলবা"))
+        assertTrue(parse("তুমি আমাকে কী বলবা") is Command.Chat)
+        assertEquals(Command.YouTube(CommandParser.normalize("মিউজিক"), true), parse("ইউটিউবে মিউজিক অন করো"))
+        assertEquals(Command.OpenApp("ইউটিউব"), parse("ইউটিউব অন করো"))
+    }
+
     @Test fun apiKeys() {
         assertEquals("Groq", Ai.detect("gsk_example")?.company)
         assertEquals("Gemini", Ai.detect("AIzaExample")?.company)

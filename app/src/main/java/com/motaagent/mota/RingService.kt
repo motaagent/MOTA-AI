@@ -45,9 +45,12 @@ class RingService : Service() {
         val time = SimpleDateFormat("h:mm a", locale).format(Date())
         val label = intent.getStringExtra(Alarms.LABEL).orEmpty()
         val tasks = store.tasks.take(3).joinToString(", ")
-        message = tr("হ্যালো বস, এখন $time বাজে। আপনার ওঠার সময় হয়ে গেছে।", "Hello boss, it is $time. Time to get up.") +
-            (if (label.isEmpty()) "" else " $label।") +
-            (if (tasks.isEmpty()) "" else tr(" আজকের কাজ: ", " Today's tasks: ") + tasks)
+        message = if (label.isEmpty()) {
+            tr("হ্যালো বস, এখন $time বাজে। আপনার ওঠার সময় হয়ে গেছে।", "Hello boss, it is $time. Time to get up.") +
+                (if (tasks.isEmpty()) "" else tr(" আজকের কাজ: ", " Today's tasks: ") + tasks)
+        } else {
+            tr("বস, এখন $time বাজে। আপনি বলতে বলেছিলেন: ", "Boss, it is $time. You asked me to tell you: ") + label
+        }
         startForeground(2, notification())
         tts?.shutdown()
         tts = TextToSpeech(this) { result ->

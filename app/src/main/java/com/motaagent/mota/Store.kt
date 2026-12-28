@@ -65,6 +65,22 @@ class Store(context: Context) {
         prefs.edit().remove("api_key").apply()
     }
 
+    var nickname: String
+        get() = prefs.getString("nickname", "").orEmpty()
+        set(value) = prefs.edit().putString("nickname", value).apply()
+
+    var autoBackground: Boolean
+        get() = prefs.getBoolean("auto_background", false)
+        set(value) = prefs.edit().putBoolean("auto_background", value).apply()
+
+    var camera: Boolean
+        get() = prefs.getBoolean("camera", false)
+        set(value) = prefs.edit().putBoolean("camera", value).apply()
+
+    var lastSeen: Long
+        get() = prefs.getLong("last_seen", 0L)
+        set(value) = prefs.edit().putLong("last_seen", value).apply()
+
     var colors: List<Int>
         get() = Ui.defaults.indices.map { prefs.getInt("color$it", Ui.defaults[it]) }
         set(value) {

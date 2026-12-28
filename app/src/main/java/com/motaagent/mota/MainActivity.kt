@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.FileProvider
+import java.io.File
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +21,7 @@ interface Host {
     fun allowOverlay()
     fun allowPhotos()
     fun voiceSettings()
+    fun takePhoto()
 }
 
 class MainActivity : ComponentActivity(), Host {
@@ -34,8 +37,28 @@ class MainActivity : ComponentActivity(), Host {
         assistant.attach(it)
     }
 
+    private val photo get() = File(cacheDir, "camera.jpg")
+    private val photoUri get() = FileProvider.getUriForFile(this, "$packageName.files", photo)
+
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        if (taken) assistant.look(photoUri)
+    }
+
+    override fun takePhoto() {
+        runCatching { camera.launch(photoUri) }
+            .onFailure { assistant.status = tr("ক্যামেরা খোলা গেল না।", "Could not open the camera.") }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (assistant.store.autoBackground && !assistant.background && granted(Manifest.permission.RECORD_AUDIO)) {
+            AssistantService.start(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        assistant.onCamera = ::takePhoto
         setContent { MotaScreen(assistant, this) }
     }
 
@@ -70,6 +93,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun toggleBackground() {
         if (assistant.background) {
+            assistant.store.autoBackground = false
             AssistantService.stop(this)
             assistant.switchBackground(false)
         } else {

@@ -63,8 +63,10 @@ class Speaker(
         // Phones with fewer voices keep the full list.
         val chosen = CHOSEN_NUMBERS.mapNotNull { all.getOrNull(it - 1) }
         val useChosen = chosen.size == CHOSEN_NUMBERS.size
-        voices = if (useChosen) chosen else all
-        numbers = if (useChosen) CHOSEN_NUMBERS else (1..all.size).toList()
+        val base = if (useChosen) chosen else all
+        val indian = all.filter { it.locale.country == "IN" && it !in base }
+        voices = base + indian
+        numbers = (if (useChosen) CHOSEN_NUMBERS else (1..all.size).toList()) + indian.map { all.indexOf(it) + 1 }
         (voices.firstOrNull { it.name == store.voiceName } ?: voices.firstOrNull())?.let { engine.voice = it }
 
         ready = true
@@ -161,7 +163,8 @@ class Speaker(
         val index = voices.indexOfFirst { it.name == voice.name }
         if (index < 0) return ""
         val net = if (voice.isNetworkConnectionRequired) tr(" (ইন্টারনেট লাগবে)", " (needs internet)") else ""
-        return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + net
+        val indian = if (voice.locale.country == "IN") tr(" (ভারতীয়)", " (Indian)") else ""
+        return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + indian + net
     }
 
     val speaking get() = fetching || runCatching { player?.isPlaying == true }.getOrDefault(false) || tts?.isSpeaking == true

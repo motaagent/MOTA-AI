@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -366,7 +368,10 @@ private fun Home(assistant: Assistant, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        VideoOrb(assistant.mode, 250.dp, Background)
+        Box(contentAlignment = Alignment.Center) {
+            VideoOrb(assistant.mode, 220.dp, Background)
+            Rings(Modifier.size(300.dp))
+        }
         Spacer(Modifier.height(12.dp))
         Text(tr("মোটা-কে জিজ্ঞেস করুন", "Ask MOTA"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(assistant.status, color = Soft, fontSize = 13.sp, textAlign = TextAlign.Center)
@@ -516,13 +521,6 @@ private fun Items(hint: String, items: List<String>, remove: (Int) -> Unit, modi
             }
         }
     }
-}
-
-@Composable
-private fun Section(title: String) {
-    Spacer(Modifier.height(20.dp))
-    Text(title, color = Accent, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-    Spacer(Modifier.height(6.dp))
 }
 
 /** Adds, names, orders and removes the saved API keys. */
@@ -675,63 +673,152 @@ private fun Colours(assistant: Assistant) {
     ) { Text(tr("আগের রঙে ফিরে যাও", "Reset colours"), color = Color.Black) }
 }
 
+/** Tilted rings that circle the orb, giving it depth. */
+@Composable
+private fun Rings(modifier: Modifier) {
+    val transition = rememberInfiniteTransition(label = "rings")
+    val angle by transition.animateFloat(
+        0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "angle"
+    )
+    val colors = listOf(Accent, Color(0xFF00E5FF), Color(0xFFE0488B))
+    Canvas(modifier) {
+        val width = size.width * 0.96f
+        val flat = size.height * 0.3f
+        colors.forEachIndexed { index, color ->
+            rotate(angle * (if (index == 1) -1 else 1) + index * 60f) {
+                drawArc(
+                    Brush.sweepGradient(listOf(Color.Transparent, color, Color.Transparent), center),
+                    0f, 360f, false,
+                    Offset((size.width - width) / 2, (size.height - flat) / 2), Size(width, flat),
+                    style = Stroke(2.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+private enum class Page { MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
+
+@Composable
+private fun title(page: Page) = when (page) {
+    Page.MIND -> tr("মাইন্ড এপিআই কী", "Mind API key")
+    Page.VOICE_KEY -> tr("ভয়েসের এপিআই কী", "Voice API key")
+    Page.THEME -> tr("থিম ও রং পরিবর্তন করুন", "Theme and colours")
+    Page.NAME -> tr("নাম সেভ করুন", "Save a name")
+    Page.LANGUAGE -> tr("স্ক্রিনের ভাষা", "Screen language")
+    Page.VOICE -> tr("ফোনের কণ্ঠ", "Phone voice")
+    Page.CAMERA -> tr("ক্যামেরা", "Camera")
+    Page.PERMISSIONS -> tr("অনুমতি ও চালু-বন্ধ", "Permissions and switches")
+}
+
+@Composable
+private fun MenuRow(text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).card(onClick), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), fontSize = 17.sp)
+        Text("›", fontSize = 22.sp, color = Accent)
+    }
+}
+
+@Composable
+private fun SwitchRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).card(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
 @Composable
 private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, open: (Screen) -> Unit) {
+    var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var askFirst by remember { mutableStateOf(assistant.store.askBeforeOpen) }
+    var camera by remember { mutableStateOf(assistant.store.camera) }
+    var auto by remember { mutableStateOf(assistant.store.autoBackground) }
     var voiceMessage by remember { mutableStateOf("") }
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Row {
-            OutlinedButton(onClick = { open(Screen.TASKS) }) { Text(tr("কাজের তালিকা", "Tasks")) }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { open(Screen.MEMORY) }) { Text(tr("স্মৃতি", "Memory")) }
+    BackHandler(enabled = page != null) { page = null }
+    key(page) {
+        Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            val current = page
+            if (current == null) {
+                Page.values().forEach { MenuRow(title(it)) { page = it } }
+                MenuRow(tr("কাজের তালিকা", "Tasks")) { open(Screen.TASKS) }
+                MenuRow(tr("স্মৃতি", "Memory")) { open(Screen.MEMORY) }
+            } else {
+                TextButton(onClick = { page = null }) { Text(tr("‹ সব সেটিংস", "‹ All settings"), color = Accent) }
+                Text(title(current), color = Accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(8.dp))
+            }
+            when (current) {
+                null -> Unit
+                Page.MIND -> Keys(assistant, false)
+                Page.VOICE_KEY -> {
+                    SwitchRow(
+                        if (assistant.apiVoice) tr("চালু: এপিআই-এর কণ্ঠ", "On: API voice") else tr("বন্ধ: ফোনের কণ্ঠ", "Off: phone voice"),
+                        assistant.apiVoice
+                    ) { if (!it || assistant.voiceAccounts.isNotEmpty()) assistant.switchApiVoice(it) }
+                    Spacer(Modifier.height(8.dp))
+                    Keys(assistant, true)
+                }
+                Page.THEME -> Colours(assistant)
+                Page.NAME -> {
+                    var name by rememberSaveable { mutableStateOf(assistant.nickname) }
+                    var saved by remember { mutableStateOf(false) }
+                    Text(
+                        tr("\"হেই মোটা\" ছাড়াও যে নামে ডাকতে চান:", "Another name to call, besides \"Hey MOTA\":"),
+                        fontSize = 13.sp, color = Soft
+                    )
+                    OutlinedTextField(
+                        value = name, onValueChange = {
+                            name = it
+                            saved = false
+                        }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(onClick = {
+                        assistant.changeNickname(name)
+                        saved = true
+                    }) { Text(tr("সেভ", "Save")) }
+                    if (saved) Text(tr("✓ সেভ হয়েছে", "✓ Saved"), color = Accent)
+                }
+                Page.LANGUAGE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("বাংলা", !Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(false) }
+                    Chip("English", Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(true) }
+                }
+                Page.VOICE -> {
+                    OutlinedButton(onClick = {
+                        voiceMessage = assistant.speaker.nextVoice()
+                        assistant.speaker.speak(INTRO)
+                    }) { Text(tr("কণ্ঠ বদলাও", "Change voice")) }
+                    OutlinedButton(onClick = host::voiceSettings) { Text(tr("কণ্ঠ ডাউনলোড ও সেটিংস", "Download voices")) }
+                    Text(voiceMessage, fontSize = 13.sp, color = Soft)
+                }
+                Page.CAMERA -> {
+                    SwitchRow(tr("ক্যামেরা দিয়ে দেখা", "Let MOTA use the camera"), camera) {
+                        camera = it
+                        assistant.store.camera = it
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = assistant::openCamera, enabled = camera) { Text(tr("ছবি তুলে দেখাও", "Take a photo")) }
+                    Text(
+                        tr("ছবিটি এআই কোম্পানির কাছে যায়। বলতেও পারেন: \"ক্যামেরা দিয়ে দেখো\"।", "The photo is sent to the AI company."),
+                        fontSize = 13.sp, color = Soft
+                    )
+                }
+                Page.PERMISSIONS -> {
+                    SwitchRow(tr("অ্যাপ খুললেই ব্যাকগ্রাউন্ডে চালু হবে", "Run in background when the app opens"), auto) {
+                        auto = it
+                        assistant.store.autoBackground = it
+                        if (it && !assistant.background) host.toggleBackground()
+                    }
+                    SwitchRow(tr("অ্যাপ খোলার আগে জিজ্ঞেস করবে", "Ask before opening apps"), askFirst) {
+                        askFirst = it
+                        assistant.store.askBeforeOpen = it
+                    }
+                    SwitchRow(tr("শুধু \"হেই মোটা\" বললে সাড়া দেবে", "Respond only to \"Hey MOTA\""), assistant.wakeWord, assistant::changeWakeWord)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = host::allowOverlay) { Text(tr("ভাসমান আইকন ও বাইরে থেকে অ্যাপ খোলা", "Floating icon and opening apps")) }
+                    OutlinedButton(onClick = host::allowPhotos) { Text(tr("ছবি (গ্যালারি) দেখা", "Photo access")) }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
-        Section(tr("স্ক্রিনের ভাষা", "Screen language"))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("বাংলা", !Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(false) }
-            Chip("English", Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(true) }
-        }
-
-        Section(tr("মাইন্ড এপিআই (এআই-এর বুদ্ধি)", "Mind API (the AI)"))
-        Keys(assistant, false)
-
-        Section(tr("ভয়েস এপিআই", "Voice API"))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (assistant.apiVoice) tr("চালু: এপিআই-এর কণ্ঠ", "On: API voice") else tr("বন্ধ: ফোনের কণ্ঠ", "Off: phone voice"),
-                Modifier.weight(1f)
-            )
-            Switch(
-                checked = assistant.apiVoice, onCheckedChange = assistant::switchApiVoice,
-                enabled = assistant.apiVoice || assistant.voiceAccounts.isNotEmpty()
-            )
-        }
-        Keys(assistant, true)
-
-        Section(tr("রং", "Colours"))
-        Colours(assistant)
-
-        Section(tr("অনুমতি", "Permissions"))
-        OutlinedButton(onClick = host::allowOverlay) { Text(tr("ভাসমান আইকন ও বাইরে থেকে অ্যাপ খোলা", "Floating icon and opening apps")) }
-        OutlinedButton(onClick = host::allowPhotos) { Text(tr("ছবি (গ্যালারি) দেখা", "Photo access")) }
-
-        Section(tr("অ্যাপ খোলার আগে জিজ্ঞেস করবে", "Ask before opening apps"))
-        Switch(checked = askFirst, onCheckedChange = {
-            askFirst = it
-            assistant.store.askBeforeOpen = it
-        })
-        Section(tr("শুধু \"ওই মোটা / হেই মোটা\" বললে সাড়া দেবে", "Respond only to \"Hey MOTA\""))
-        Switch(checked = assistant.wakeWord, onCheckedChange = assistant::changeWakeWord)
-
-        Section(tr("কণ্ঠ", "Voice"))
-        Row {
-            OutlinedButton(onClick = {
-                voiceMessage = assistant.speaker.nextVoice()
-                assistant.speaker.speak(INTRO)
-            }) { Text(tr("কণ্ঠ বদলাও", "Change voice")) }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = host::voiceSettings) { Text(tr("কণ্ঠের সেটিংস", "Voice settings")) }
-        }
-        Text(voiceMessage, fontSize = 13.sp, color = Soft)
-        Spacer(Modifier.height(16.dp))
     }
 }
