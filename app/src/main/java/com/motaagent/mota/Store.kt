@@ -81,6 +81,11 @@ class Store(context: Context) {
         get() = prefs.getLong("last_seen", 0L)
         set(value) = prefs.edit().putLong("last_seen", value).apply()
 
+    /** "" for the phone's own voice, or "BF" / "BM" for MOTA's offline voice. */
+    var ownVoice: String
+        get() = prefs.getString("own_voice", "").orEmpty()
+        set(value) = prefs.edit().putString("own_voice", value).apply()
+
     var colors: List<Int>
         get() = Ui.defaults.indices.map { prefs.getInt("color$it", Ui.defaults[it]) }
         set(value) {

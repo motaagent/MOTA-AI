@@ -77,16 +77,37 @@ class Speaker(
         main.post { if (id == utterance.toString()) onSpeaking(speaking) }
     }
 
+    private val offline = OfflineVoice(context)
+
+    /** Speaks with an offline voice; false if the text is not Bengali. */
+    fun speakOffline(text: String, name: String): Boolean {
+        if (text.none { it in '\u0980'..'\u09FF' }) return false
+        stop()
+        val mine = utterance
+        offline.speak(
+            text.take(1500), if (name == "BM") 1 else 0,
+            onStart = { if (mine == utterance) onSpeaking(true) },
+            onDone = { if (mine == utterance) onSpeaking(false) },
+            onFail = {
+                if (mine == utterance) {
+                    onProblem(tr("অফলাইন কণ্ঠ চলেনি: ", "Offline voice failed: ") + it)
+                    if (!ready || !speakOnPhone(text)) onSpeaking(false)
+                }
+            }
+        )
+        return true
+    }
+
     /** Returns false when nothing will be spoken. */
     fun speak(text: String): Boolean {
-        if (!ready) return false
         stop()
         val account = store.voiceAccounts
         if (store.apiVoice && account.isNotEmpty()) {
             speakOnline(account, text)
             return true
         }
-        return speakOnPhone(text)
+        if (store.ownVoice.isNotEmpty() && speakOffline(text, store.ownVoice)) return true
+        return ready && speakOnPhone(text)
     }
 
     private var player: MediaPlayer? = null
@@ -123,6 +144,11 @@ class Speaker(
         }
         onSpeaking(true)
     }.isSuccess
+
+    fun speakPhone(text: String) {
+        stop()
+        speakOnPhone(text)
+    }
 
     private fun speakOnPhone(text: String): Boolean {
         if (!ready) return false
@@ -167,17 +193,19 @@ class Speaker(
         return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + indian + net
     }
 
-    val speaking get() = fetching || runCatching { player?.isPlaying == true }.getOrDefault(false) || tts?.isSpeaking == true
+    val speaking get() = offline.speaking || fetching || runCatching { player?.isPlaying == true }.getOrDefault(false) || tts?.isSpeaking == true
 
     fun stop() {
         utterance++
         fetching = false
+        offline.stop()
         runCatching { player?.release() }
         player = null
         tts?.stop()
     }
 
     fun shutdown() {
+        stop()
         tts?.shutdown()
     }
 }

@@ -122,6 +122,26 @@ class Assistant(context: Context) {
 
     var nickname by mutableStateOf(store.nickname)
         private set
+    var ownVoice by mutableStateOf(store.ownVoice)
+        private set
+
+    fun saveVoice(name: String) {
+        ownVoice = name
+        store.ownVoice = name
+        speaker.stop()
+        if (mode == Mode.SPEAKING) mode = Mode.IDLE
+        say(INTRO)
+    }
+
+    /** Plays a sample without saving the choice. */
+    fun tryVoice(name: String) {
+        stopListening()
+        val sample = "হ্যালো! আমি মোটা। তোমাকে কীভাবে সাহায্য করতে পারি?"
+        if (name.isEmpty()) speaker.speakPhone(sample) else speaker.speakOffline(sample, name)
+        mode = Mode.SPEAKING
+        main.removeCallbacks(speechCheck)
+        main.postDelayed(speechCheck, 6000)
+    }
 
     /** Set by the screen, which is the only place a camera can be opened from. */
     var onCamera: (() -> Unit)? = null

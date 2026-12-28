@@ -706,7 +706,7 @@ private fun title(page: Page) = when (page) {
     Page.THEME -> tr("থিম ও রং পরিবর্তন করুন", "Theme and colours")
     Page.NAME -> tr("নাম সেভ করুন", "Save a name")
     Page.LANGUAGE -> tr("স্ক্রিনের ভাষা", "Screen language")
-    Page.VOICE -> tr("ফোনের কণ্ঠ", "Phone voice")
+    Page.VOICE -> tr("কণ্ঠ", "Voice")
     Page.CAMERA -> tr("ক্যামেরা", "Camera")
     Page.PERMISSIONS -> tr("অনুমতি ও চালু-বন্ধ", "Permissions and switches")
 }
@@ -783,12 +783,34 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
                     Chip("English", Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(true) }
                 }
                 Page.VOICE -> {
+                    var pick by rememberSaveable { mutableStateOf(assistant.ownVoice) }
+                    Text(tr("মোবাইলের নিজস্ব কণ্ঠ", "The phone's own voice"), fontWeight = FontWeight.Bold)
+                    Chip(tr("মোবাইলের কণ্ঠ", "Phone voice"), pick == "", Modifier.fillMaxWidth()) { pick = "" }
                     OutlinedButton(onClick = {
                         voiceMessage = assistant.speaker.nextVoice()
-                        assistant.speaker.speak(INTRO)
-                    }) { Text(tr("কণ্ঠ বদলাও", "Change voice")) }
+                        assistant.tryVoice("")
+                    }) { Text(tr("মোবাইলের কণ্ঠ বদলাও", "Change the phone voice")) }
                     OutlinedButton(onClick = host::voiceSettings) { Text(tr("কণ্ঠ ডাউনলোড ও সেটিংস", "Download voices")) }
                     Text(voiceMessage, fontSize = 13.sp, color = Soft)
+
+                    Spacer(Modifier.height(14.dp))
+                    Text(tr("মোটা-র অফলাইন কণ্ঠ (বাংলা)", "MOTA's offline voice (Bengali)"), fontWeight = FontWeight.Bold)
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip(tr("BF (মেয়ে)", "BF (female)"), pick == "BF", Modifier.weight(1f)) { pick = "BF" }
+                        Chip(tr("BM (ছেলে)", "BM (male)"), pick == "BM", Modifier.weight(1f)) { pick = "BM" }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { assistant.tryVoice(pick) }) { Text(tr("শুনুন", "Listen")) }
+                        Button(onClick = { assistant.saveVoice(pick) }) { Text(tr("সেভ", "Save")) }
+                    }
+                    Text(
+                        tr("এখন সেভ আছে: ", "Saved now: ") + assistant.ownVoice.ifEmpty { tr("মোবাইলের কণ্ঠ", "phone voice") },
+                        fontSize = 13.sp, color = Accent
+                    )
+                    if (assistant.apiVoice) {
+                        Text(tr("ভয়েস এপিআই চালু আছে, তাই আগে সেটাই বলবে।", "The voice API is on, so it is used first."), fontSize = 13.sp, color = Red)
+                    }
                 }
                 Page.CAMERA -> {
                     SwitchRow(tr("ক্যামেরা দিয়ে দেখা", "Let MOTA use the camera"), camera) {
