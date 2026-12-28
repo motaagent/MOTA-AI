@@ -101,7 +101,7 @@ class Assistant(context: Context) {
         context,
         store,
         onReady = { label ->
-            status = label
+            status = if (store.ownVoice.isEmpty()) label else tr("কণ্ঠ: ", "Voice: ") + store.ownVoice
             if (!introduced) {
                 introduced = true
                 say(greeting())
@@ -136,6 +136,7 @@ class Assistant(context: Context) {
     /** Plays a sample without saving the choice. */
     fun tryVoice(name: String) {
         stopListening()
+        speaker.retryOffline()
         val sample = "হ্যালো! আমি মোটা। তোমাকে কীভাবে সাহায্য করতে পারি?"
         if (name.isEmpty()) speaker.speakPhone(sample) else speaker.speakOffline(sample, name)
         mode = Mode.SPEAKING

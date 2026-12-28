@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -296,12 +298,40 @@ private fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier
     ) { Text(label, fontSize = 14.sp, maxLines = 1, color = if (selected) IconColor else TextColor) }
 }
 
-/** The language of the conversation, not of the screen. */
+/** A small house button; the languages of the conversation show only when it is tapped. */
 @Composable
 private fun TalkChooser(assistant: Assistant) {
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Talk.values().forEach { talk ->
-            Chip(talk.label, assistant.talk == talk, Modifier.weight(1f)) { assistant.changeTalk(talk) }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier.size(40.dp).background(Card, CircleShape).clickable { open = true }
+                .semantics { contentDescription = tr("কথার ভাষা", "Conversation language") },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.size(22.dp)) {
+                val s = size.width
+                val house = Path().apply {
+                    moveTo(0.06f * s, 0.48f * s)
+                    lineTo(0.5f * s, 0.1f * s)
+                    lineTo(0.94f * s, 0.48f * s)
+                    moveTo(0.2f * s, 0.42f * s)
+                    lineTo(0.2f * s, 0.9f * s)
+                    lineTo(0.8f * s, 0.9f * s)
+                    lineTo(0.8f * s, 0.42f * s)
+                }
+                drawPath(house, Accent, style = Stroke(s * 0.09f, cap = StrokeCap.Round))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Talk.values().forEach { talk ->
+                DropdownMenuItem(
+                    text = { Text((if (assistant.talk == talk) "✓ " else "    ") + talk.label) },
+                    onClick = {
+                        assistant.changeTalk(talk)
+                        open = false
+                    }
+                )
+            }
         }
     }
 }
@@ -356,7 +386,7 @@ private fun LiveVoice(assistant: Assistant, host: Host, modifier: Modifier) {
                 if (assistant.background) host.toggleBackground() else host.toggleMic()
             }
         }
-        TalkChooser(assistant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TalkChooser(assistant) }
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -368,10 +398,7 @@ private fun Home(assistant: Assistant, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            VideoOrb(assistant.mode, 220.dp, Background)
-            Rings(Modifier.size(300.dp))
-        }
+        VideoOrb(assistant.mode, 250.dp, Background)
         Spacer(Modifier.height(12.dp))
         Text(tr("মোটা-কে জিজ্ঞেস করুন", "Ask MOTA"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(assistant.status, color = Soft, fontSize = 13.sp, textAlign = TextAlign.Center)
@@ -420,13 +447,18 @@ private fun InputBar(assistant: Assistant, host: Host, onSent: () -> Unit) {
             }
         }
     }
-    TalkChooser(assistant)
-    TextButton(onClick = host::toggleBackground, contentPadding = PaddingValues(4.dp)) {
-        Text(
-            if (assistant.background) tr("ব্যাকগ্রাউন্ড বন্ধ করো", "Stop background")
-            else tr("ব্যাকগ্রাউন্ডে চালু করো", "Run in background"),
-            color = Accent
-        )
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(40.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            TextButton(onClick = host::toggleBackground, contentPadding = PaddingValues(4.dp)) {
+                Text(
+                    if (assistant.background) tr("ব্যাকগ্রাউন্ড বন্ধ করো", "Stop background")
+                    else tr("ব্যাকগ্রাউন্ডে চালু করো", "Run in background"),
+                    color = Accent
+                )
+            }
+        }
+        TalkChooser(assistant)
     }
 }
 
@@ -671,30 +703,6 @@ private fun Colours(assistant: Assistant) {
         Modifier.background(Color.White, CardShape).clickable(onClick = assistant::resetColors)
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) { Text(tr("আগের রঙে ফিরে যাও", "Reset colours"), color = Color.Black) }
-}
-
-/** Tilted rings that circle the orb, giving it depth. */
-@Composable
-private fun Rings(modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "rings")
-    val angle by transition.animateFloat(
-        0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "angle"
-    )
-    val colors = listOf(Accent, Color(0xFF00E5FF), Color(0xFFE0488B))
-    Canvas(modifier) {
-        val width = size.width * 0.96f
-        val flat = size.height * 0.3f
-        colors.forEachIndexed { index, color ->
-            rotate(angle * (if (index == 1) -1 else 1) + index * 60f) {
-                drawArc(
-                    Brush.sweepGradient(listOf(Color.Transparent, color, Color.Transparent), center),
-                    0f, 360f, false,
-                    Offset((size.width - width) / 2, (size.height - flat) / 2), Size(width, flat),
-                    style = Stroke(2.dp.toPx())
-                )
-            }
-        }
-    }
 }
 
 private enum class Page { MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }

@@ -79,6 +79,8 @@ class Speaker(
 
     private val offline = OfflineVoice(context)
 
+    fun retryOffline() = offline.retry()
+
     /** Speaks with an offline voice; false if the text is not Bengali. */
     fun speakOffline(text: String, name: String): Boolean {
         if (text.none { it in '\u0980'..'\u09FF' }) return false

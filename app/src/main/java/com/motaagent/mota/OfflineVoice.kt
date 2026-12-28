@@ -9,6 +9,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -27,6 +28,15 @@ class OfflineVoice(private val context: Context) {
     private var session: OrtSession? = null
     private var frontend: BanglaFrontend? = null
 
+    // Says which step was running, so that a crash in native code is noticed next time
+    // and does not repeat on every start. A new app version tries again.
+    private val crashNote = File(context.noBackupFilesDir, "voice-step-21")
+
+    /** Lets the user try again after a crash. */
+    fun retry() {
+        crashNote.delete()
+    }
+
     @Volatile private var generation = 0
     @Volatile var speaking = false
         private set
@@ -34,6 +44,7 @@ class OfflineVoice(private val context: Context) {
     /** Loads on first use, so the app starts fast and no memory is used until needed. */
     private fun load() {
         if (session != null) return
+        crashNote.writeText("1-library")
         System.loadLibrary("motaspeak")
         val folder = File(context.filesDir, "swara1")
         val done = File(folder, "ready")
@@ -41,14 +52,20 @@ class OfflineVoice(private val context: Context) {
             copy("swara/espeak-ng-data", File(folder, "espeak-ng-data"))
             done.createNewFile()
         }
+        crashNote.writeText("2-espeak")
         check(Espeak.init(folder.path.toByteArray())) { "eSpeak could not start" }
         val json = JSONObject(context.assets.open("swara/lexicon.json").bufferedReader().use { it.readText() })
         val lexicon = json.keys().asSequence().associateWith { json.getString(it) }
         frontend = BanglaFrontend(lexicon) { text, voice ->
             String(Espeak.phonemes(text.toByteArray(), voice.toByteArray()))
         }
+        crashNote.writeText("3-model")
         val model = context.assets.open("swara/model.onnx").use { it.readBytes() }
-        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
+        val options = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(2)
+            // 32-bit ARM can crash on the optimised form of a small (int8) model.
+            if (!Process.is64Bit()) setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+        }
         session = OrtEnvironment.getEnvironment().createSession(model, options)
     }
 
@@ -95,12 +112,25 @@ class OfflineVoice(private val context: Context) {
         worker.execute {
             var track: AudioTrack? = null
             var written = 0
+            if (mine != generation) return@execute
+            if (crashNote.exists()) {
+                speaking = false
+                val step = crashNote.readText()
+                main.post {
+                    if (mine == generation) {
+                        onFail(tr("আগের বার অ্যাপ বন্ধ হয়ে গিয়েছিল, ধাপ: ", "the app closed last time, at step: ") + step)
+                    }
+                }
+                return@execute
+            }
             val result = runCatching {
-                if (mine != generation) return@execute
                 load()
                 for (sentence in BanglaFrontend.sentences(text)) {
                     if (mine != generation) break
-                    val sound = make(sentence, voice) ?: continue
+                    if (crashNote.exists()) crashNote.writeText("4-sound")
+                    val sound = make(sentence, voice)
+                    crashNote.delete()
+                    if (sound == null) continue
                     val player = track ?: player().also {
                         track = it
                         it.play()
@@ -121,6 +151,8 @@ class OfflineVoice(private val context: Context) {
                     waited++
                 }
             }
+            // Reaching here means nothing crashed.
+            crashNote.delete()
             runCatching {
                 track?.pause()
                 track?.flush()
