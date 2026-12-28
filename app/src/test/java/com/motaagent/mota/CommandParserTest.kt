@@ -65,6 +65,13 @@ class CommandParserTest {
         assertTrue(parse("বাগান নিয়ে কিছু বলো") is Command.Chat)
     }
 
+    @Test fun cuttingIn() {
+        val spoken = "আজ ঢাকার আবহাওয়া বেশ ভালো, রোদ থাকবে।"
+        assertNull(CommandParser.userWords("ঢাকার আবহাওয়া বেশ ভালো", spoken))
+        assertEquals(CommandParser.normalize("ইউটিউব খোলো"), CommandParser.userWords("বেশ ভালো ইউটিউব খোলো", spoken))
+        assertEquals(CommandParser.normalize("থামো"), CommandParser.userWords("থামো", spoken))
+    }
+
     @Test fun apiKeys() {
         assertEquals("Groq", Ai.detect("gsk_example")?.company)
         assertEquals("Gemini", Ai.detect("AIzaExample")?.company)

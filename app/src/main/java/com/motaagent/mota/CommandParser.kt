@@ -145,6 +145,24 @@ object CommandParser {
         return null
     }
 
+    private val stopWords = words("থামো", "থাম", "থামুন", "চুপ", "মোটা", "stop", "mota", "रुको", "رکو")
+
+    /**
+     * The microphone also hears MOTA's own voice. Returns what the user said over it,
+     * or null when the words are only MOTA's.
+     */
+    fun userWords(heard: String, spoken: String, answering: Boolean = false): String? {
+        val tokens = normalize(heard).split(" ").filter { it.isNotEmpty() }
+        val own = normalize(spoken).split(" ")
+        fun isOwn(word: String) = own.any { it == word || (word.length > 3 && it.startsWith(word.take(3))) }
+        val foreign = tokens.filterNot { isOwn(it) }
+        if (foreign.isEmpty()) return null
+        val urgent = foreign.any { it in stopWords } || (answering && yesNo(foreign.joinToString(" ")) != null)
+        val rest = tokens.drop(tokens.indexOf(foreign.first()))
+        if (!urgent && (foreign.size < 2 || foreign.size * 2 < rest.size)) return null
+        return rest.joinToString(" ")
+    }
+
     /** true = yes, false = no, null = neither. Used to confirm actions by voice. */
     fun yesNo(text: String): Boolean? {
         val tokens = normalize(text).split(" ")

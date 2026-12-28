@@ -113,6 +113,7 @@ class Assistant(context: Context) {
     )
 
     private val listenTask = Runnable { listenOnce() }
+    private var bargeTask = Runnable {}
 
     // Some phones never report that speaking ended, which would leave the mic off for good.
     private val speechCheck = object : Runnable {
@@ -580,12 +581,65 @@ class Assistant(context: Context) {
         stopListening()
         if ((visible || background) && speaker.speak(text)) {
             mode = Mode.SPEAKING
+            listenWhileSpeaking(text)
             main.removeCallbacks(speechCheck)
             main.postDelayed(speechCheck, 6000)
         } else {
             mode = Mode.IDLE
             scheduleListen()
         }
+    }
+
+    /** Keeps the microphone open while MOTA talks, so the user can cut in. */
+    private fun listenWhileSpeaking(spoken: String) {
+        main.removeCallbacks(bargeTask)
+        if (!handsFree || !(visible || background) || !listener.available()) return
+        var cutIn = false
+        fun mine(heard: String) = CommandParser.userWords(heard, spoken, pending != null)
+        fun interrupt() {
+            cutIn = true
+            mode = Mode.LISTENING
+            speaker.stop()
+            stayAwake()
+        }
+        fun again() {
+            if (mode != Mode.SPEAKING) return
+            bargeTask = Runnable { if (mode == Mode.SPEAKING) listenWhileSpeaking(spoken) }
+            main.postDelayed(bargeTask, 300)
+        }
+        listener.listen(
+            talk.code,
+            onReady = {},
+            onLevel = { level = it },
+            onPartial = { heard ->
+                val words = mine(heard)
+                if (words != null) {
+                    if (!cutIn) interrupt()
+                    status = tr("শুনছি: ", "Hearing: ") + words
+                }
+            },
+            onText = { guesses ->
+                val words = guesses.mapNotNull { mine(it) }
+                if (words.isNotEmpty() && (cutIn || mode == Mode.SPEAKING)) {
+                    if (!cutIn) interrupt()
+                    mode = Mode.IDLE
+                    understand(words)
+                } else if (cutIn) {
+                    mode = Mode.IDLE
+                    scheduleListen()
+                } else {
+                    again()
+                }
+            },
+            onError = { error ->
+                if (cutIn) {
+                    mode = Mode.IDLE
+                    scheduleListen()
+                } else if (error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    again()
+                }
+            }
+        )
     }
 
     private fun add(message: Message) {
