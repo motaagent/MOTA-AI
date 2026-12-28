@@ -37,12 +37,17 @@ object Ai {
         else -> null
     }
 
-    private fun custom(address: String): Provider {
-        val url = address.trim().trimEnd('/').removeSuffix("/chat/completions")
-        // The key must never travel unencrypted.
-        check(url.startsWith("https://")) { tr("ঠিকানা https:// দিয়ে শুরু হতে হবে।", "The address must start with https://") }
-        return Provider(URL(url).host, url)
-    }
+    /** Companies asked, only with the user's permission, about a key that does not show its owner. */
+    val searched = listOf(
+        Provider("OpenAI", "https://api.openai.com/v1"),
+        Provider("DeepSeek", "https://api.deepseek.com"),
+        Provider("Mistral", "https://api.mistral.ai/v1"),
+        Provider("Together", "https://api.together.xyz/v1"),
+        Provider("Moonshot", "https://api.moonshot.ai/v1")
+    )
+
+    private fun find(key: String): Provider = searched.firstOrNull { runCatching { modelsOf(it, key) }.isSuccess }
+        ?: error(tr("কোনো পরিচিত কোম্পানি এই কী গ্রহণ করেনি।", "No known company accepted this key."))
 
     private fun modelsOf(provider: Provider, key: String): List<String> {
         val connection = URL(provider.url + "/models").openConnection() as HttpURLConnection
@@ -56,7 +61,8 @@ object Ai {
                 connection.setRequestProperty("anthropic-version", "2023-06-01")
             }
             if (connection.responseCode != 200) throw connection.failure(provider.company, key)
-            val data = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getJSONArray("data")
+            val body = connection.inputStream.bufferedReader().use { it.readText() }.trim()
+            val data = if (body.startsWith("[")) org.json.JSONArray(body) else JSONObject(body).getJSONArray("data")
             val other = Regex("embed|whisper|tts|image|audio|moderation|guard|rerank|dall|transcri|realtime|video")
             val small = Regex("mini|flash|small|instant|haiku|free")
             return (0 until data.length())
@@ -69,14 +75,8 @@ object Ai {
     }
 
     /** Sends a tiny test message; the key is returned only if it really works. Call off the main thread. */
-    fun connect(name: String, key: String, address: String): Result<Account> = runCatching {
-        val provider = detect(key) ?: run {
-            check(address.isNotBlank()) {
-                tr("এই কী কোন কোম্পানির চিনতে পারিনি। নিচের ঘরে কোম্পানির এপিআই ঠিকানা দিন।",
-                    "I do not recognise this key. Enter the company's API address below.")
-            }
-            custom(address)
-        }
+    fun connect(name: String, key: String): Result<Account> = runCatching {
+        val provider = detect(key) ?: find(key)
         val models = if (provider.model.isNotEmpty()) listOf(provider.model) else modelsOf(provider, key).take(3)
         check(models.isNotEmpty()) { tr("কোনো চ্যাট মডেল পাওয়া যায়নি।", "No chat model was found.") }
 

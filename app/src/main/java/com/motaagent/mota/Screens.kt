@@ -527,19 +527,26 @@ private fun Section(title: String) {
 
 /** Adds, names, orders and removes the saved API keys. */
 @Composable
-private fun Keys(assistant: Assistant) {
+private fun Keys(assistant: Assistant, voice: Boolean) {
     var name by rememberSaveable { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Account?>(null) }
     val clean = key.filterNot { it.isWhitespace() }
+    val accounts = if (voice) assistant.voiceAccounts else assistant.accounts
+    val message = if (voice) assistant.voiceKeyMessage else assistant.keyMessage
+    fun save() = assistant.addKey(voice, name, key) {
+        name = ""
+        key = ""
+    }
 
     Text(
-        tr(
-            "যেকোনো কোম্পানির কী দিন। কাজ করলে সেভ হবে। উপরের কী আগে ব্যবহার হবে, সেটি না চললে পরেরটি। " +
-                "আপনার কথা ও ফাইল ওই কোম্পানির কাছে যায়, তাই বিশ্বস্ত কোম্পানি ব্যবহার করুন।",
-            "Add a key from any company; it is saved if it works. The top key is used first, then the next. " +
-                "Your words and files go to that company, so use ones you trust."
+        if (voice) tr(
+            "ElevenLabs, Gemini বা OpenAI-এর কী দিন। MOTA-র উত্তরের লেখা ওই কোম্পানির কাছে যাবে। তাদের ফ্রি সীমা বা খরচ থাকতে পারে।",
+            "Add an ElevenLabs, Gemini or OpenAI key. MOTA's answers are sent to that company. It may have limits or charges."
+        ) else tr(
+            "কী দিন, কাজ করলে সেভ হবে। উপরেরটা আগে ব্যবহার হবে। আপনার কথা ও ফাইল ওই কোম্পানির কাছে যায়।",
+            "Add a key; it is saved if it works. The top one is used first. Your words and files go to that company."
         ),
         fontSize = 13.sp, color = Soft
     )
@@ -552,43 +559,43 @@ private fun Keys(assistant: Assistant) {
         label = { Text(tr("এপিআই কী", "API key")) },
         visualTransformation = PasswordVisualTransformation()
     )
-    if (clean.isNotEmpty() && Ai.detect(clean) == null) {
-        OutlinedTextField(
-            value = address, onValueChange = { address = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text(tr("কোম্পানির এপিআই ঠিকানা (https://...)", "Company API address (https://...)")) }
-        )
-        Text(
-            tr(
-                "এই কী দেখে কোম্পানি চেনা যাচ্ছে না। ভুল জায়গায় কী যেন না যায়, তাই ঠিকানাটি দিন।",
-                "This key does not show its company. Enter the address so it is not sent to the wrong place."
-            ),
-            fontSize = 12.sp, color = Soft
-        )
-    }
     Button(
         enabled = clean.isNotEmpty() && !assistant.testing,
-        onClick = {
-            assistant.addKey(name, key, address) {
-                name = ""
-                key = ""
-                address = ""
-            }
-        }
+        onClick = { if (!voice && Ai.detect(clean) == null) searching = true else save() }
     ) { Text(if (assistant.testing) tr("পরীক্ষা হচ্ছে...", "Testing...") else tr("সেভ", "Save")) }
-    if (assistant.keyMessage.isNotEmpty()) Text(assistant.keyMessage, color = Accent, fontSize = 13.sp)
+    if (message.isNotEmpty()) Text(message, color = Accent, fontSize = 13.sp)
+    if (searching) {
+        val names = Ai.searched.joinToString { it.company }
+        AlertDialog(
+            onDismissRequest = { searching = false },
+            text = {
+                Text(tr(
+                    "এই কী কার তা বোঝা যাচ্ছে না। খুঁজতে কী-টি একে একে এদের কাছে পাঠানো হবে: $names। রাজি?",
+                    "This key does not show its company. To find it, the key will be sent in turn to: $names. Continue?"
+                ))
+            },
+            confirmButton = {
+                Button(onClick = {
+                    searching = false
+                    save()
+                }) { Text(tr("হ্যাঁ", "Yes")) }
+            },
+            dismissButton = { TextButton(onClick = { searching = false }) { Text(tr("না", "No")) } }
+        )
+    }
 
-    assistant.accounts.forEachIndexed { index, account ->
+    accounts.forEachIndexed { index, account ->
         Spacer(Modifier.height(8.dp))
         Column(Modifier.fillMaxWidth().card()) {
             Text("${index + 1}. ${account.name}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${account.company} · ••••${account.key.takeLast(4)}", color = Soft, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (index > 0) {
-                    RoundButton(Icon.UP, tr("উপরে নাও", "Move up"), Accent, 36.dp) { assistant.moveKey(index, -1) }
+                    RoundButton(Icon.UP, tr("উপরে নাও", "Move up"), Accent, 36.dp) { assistant.moveKey(voice, index, -1) }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (index < assistant.accounts.lastIndex) {
-                    RoundButton(Icon.DOWN, tr("নিচে নাও", "Move down"), Accent, 36.dp) { assistant.moveKey(index, 1) }
+                if (index < accounts.lastIndex) {
+                    RoundButton(Icon.DOWN, tr("নিচে নাও", "Move down"), Accent, 36.dp) { assistant.moveKey(voice, index, 1) }
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { removing = account }) { Text(tr("সরাও", "Remove"), color = Red) }
@@ -601,7 +608,7 @@ private fun Keys(assistant: Assistant) {
             text = { Text(tr("\"${account.name}\" কী-টি সরিয়ে ফেলব?", "Remove the key \"${account.name}\"?")) },
             confirmButton = {
                 Button(onClick = {
-                    assistant.removeKey(assistant.accounts.indexOf(account))
+                    assistant.removeKey(voice, accounts.indexOf(account))
                     removing = null
                 }) { Text(tr("সরাও", "Remove")) }
             },
@@ -684,8 +691,21 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
             Chip("English", Ui.english, Modifier.width(120.dp)) { assistant.changeUiLanguage(true) }
         }
 
-        Section(tr("এআই কী", "AI keys"))
-        Keys(assistant)
+        Section(tr("মাইন্ড এপিআই (এআই-এর বুদ্ধি)", "Mind API (the AI)"))
+        Keys(assistant, false)
+
+        Section(tr("ভয়েস এপিআই", "Voice API"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (assistant.apiVoice) tr("চালু: এপিআই-এর কণ্ঠ", "On: API voice") else tr("বন্ধ: ফোনের কণ্ঠ", "Off: phone voice"),
+                Modifier.weight(1f)
+            )
+            Switch(
+                checked = assistant.apiVoice, onCheckedChange = assistant::switchApiVoice,
+                enabled = assistant.apiVoice || assistant.voiceAccounts.isNotEmpty()
+            )
+        }
+        Keys(assistant, true)
 
         Section(tr("রং", "Colours"))
         Colours(assistant)

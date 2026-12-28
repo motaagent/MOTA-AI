@@ -72,6 +72,12 @@ class CommandParserTest {
         assertEquals(CommandParser.normalize("থামো"), CommandParser.userWords("থামো", spoken))
     }
 
+    @Test fun voiceKeys() {
+        assertEquals("ElevenLabs", VoiceApi.detect("sk_example"))
+        assertEquals("Gemini", VoiceApi.detect("AIzaExample"))
+        assertNull(VoiceApi.detect("gsk_example"))
+    }
+
     @Test fun apiKeys() {
         assertEquals("Groq", Ai.detect("gsk_example")?.company)
         assertEquals("Gemini", Ai.detect("AIzaExample")?.company)

@@ -3,6 +3,8 @@ package com.motaagent.mota
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.media.MediaPlayer
+import java.io.File
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -76,7 +78,52 @@ class Speaker(
     /** Returns false when nothing will be spoken. */
     fun speak(text: String): Boolean {
         if (!ready) return false
-        utterance++
+        stop()
+        val account = store.voiceAccounts
+        if (store.apiVoice && account.isNotEmpty()) {
+            speakOnline(account, text)
+            return true
+        }
+        return speakOnPhone(text)
+    }
+
+    private var player: MediaPlayer? = null
+    private var fetching = false
+
+    /** Tries the voice keys from the top; the phone's own voice is used if none works. */
+    private fun speakOnline(accounts: List<Account>, text: String) {
+        val mine = utterance
+        fetching = true
+        Thread {
+            var problem = ""
+            val sound = accounts.firstNotNullOfOrNull { account ->
+                runCatching { VoiceApi.speech(account, text.take(1500)) }
+                    .onFailure { problem = it.message.orEmpty() }.getOrNull()
+            }
+            main.post {
+                if (mine != utterance) return@post
+                fetching = false
+                if (sound != null && play(sound, mine)) return@post
+                onProblem(tr("এপিআই কণ্ঠ চলেনি, ফোনের কণ্ঠে বলছি। ", "The API voice failed, using the phone voice. ") + problem)
+                if (!speakOnPhone(text)) onSpeaking(false)
+            }
+        }.start()
+    }
+
+    private fun play(sound: ByteArray, mine: Int): Boolean = runCatching {
+        val file = File(context.cacheDir, "voice")
+        file.writeBytes(sound)
+        player = MediaPlayer().apply {
+            setDataSource(file.path)
+            setOnCompletionListener { if (mine == utterance) onSpeaking(false) }
+            prepare()
+            start()
+        }
+        onSpeaking(true)
+    }.isSuccess
+
+    private fun speakOnPhone(text: String): Boolean {
+        if (!ready) return false
         // Choose the voice language from the letters in the text.
         tts?.let { engine ->
             val locale = when {
@@ -117,9 +164,13 @@ class Speaker(
         return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + net
     }
 
-    val speaking get() = tts?.isSpeaking == true
+    val speaking get() = fetching || runCatching { player?.isPlaying == true }.getOrDefault(false) || tts?.isSpeaking == true
 
     fun stop() {
+        utterance++
+        fetching = false
+        runCatching { player?.release() }
+        player = null
         tts?.stop()
     }
 

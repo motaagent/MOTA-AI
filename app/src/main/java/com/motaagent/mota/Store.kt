@@ -22,26 +22,38 @@ class Store(context: Context) {
 
     /** Saved keys, tried from top to bottom. They stay in the app's private storage. */
     var accounts: List<Account>
-        get() = runCatching {
-            val array = JSONArray(prefs.getString("accounts", "[]"))
-            List(array.length()) {
-                val o = array.getJSONObject(it)
-                Account(
-                    o.getString("name"), o.getString("company"), o.getString("key"),
-                    o.getString("url"), o.getString("model"), o.getString("image")
-                )
-            }
-        }.getOrDefault(emptyList())
-        set(value) {
-            val array = JSONArray()
-            value.forEach {
-                array.put(
-                    JSONObject().put("name", it.name).put("company", it.company).put("key", it.key)
-                        .put("url", it.url).put("model", it.model).put("image", it.imageModel)
-                )
-            }
-            prefs.edit().putString("accounts", array.toString()).apply()
+        get() = readKeys("accounts")
+        set(value) = writeKeys("accounts", value)
+
+    var voiceAccounts: List<Account>
+        get() = readKeys("voice_accounts")
+        set(value) = writeKeys("voice_accounts", value)
+
+    var apiVoice: Boolean
+        get() = prefs.getBoolean("api_voice", false)
+        set(value) = prefs.edit().putBoolean("api_voice", value).apply()
+
+    private fun readKeys(name: String): List<Account> = runCatching {
+        val array = JSONArray(prefs.getString(name, "[]"))
+        List(array.length()) {
+            val o = array.getJSONObject(it)
+            Account(
+                o.getString("name"), o.getString("company"), o.getString("key"),
+                o.getString("url"), o.getString("model"), o.getString("image")
+            )
         }
+    }.getOrDefault(emptyList())
+
+    private fun writeKeys(name: String, value: List<Account>) {
+        val array = JSONArray()
+        value.forEach {
+            array.put(
+                JSONObject().put("name", it.name).put("company", it.company).put("key", it.key)
+                    .put("url", it.url).put("model", it.model).put("image", it.imageModel)
+            )
+        }
+        prefs.edit().putString(name, array.toString()).apply()
+    }
 
     /** Moves a key saved by an older version into the list. */
     fun migrateKey() {

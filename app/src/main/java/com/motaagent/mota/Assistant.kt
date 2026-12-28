@@ -53,6 +53,12 @@ class Assistant(context: Context) {
         private set
     var accounts by mutableStateOf(store.accounts)
         private set
+    var voiceAccounts by mutableStateOf(store.voiceAccounts)
+        private set
+    var apiVoice by mutableStateOf(store.apiVoice)
+        private set
+    var voiceKeyMessage by mutableStateOf("")
+        private set
     /** True while a new key is being tested. */
     var testing by mutableStateOf(false)
         private set
@@ -220,49 +226,69 @@ class Assistant(context: Context) {
         store.colors = Ui.colors
     }
 
-    /** Saves a key only after it has answered a test message. */
-    fun addKey(name: String, key: String, address: String, onSaved: () -> Unit) {
+    private fun keys(voice: Boolean) = if (voice) voiceAccounts else accounts
+
+    private fun tell(voice: Boolean, text: String) {
+        if (voice) voiceKeyMessage = text else keyMessage = text
+    }
+
+    /** Saves a key only after it has worked once. "voice" chooses the list it belongs to. */
+    fun addKey(voice: Boolean, name: String, key: String, onSaved: () -> Unit) {
         val clean = key.filterNot { it.isWhitespace() }
         if (clean.isEmpty() || testing) return
-        if (accounts.any { it.key == clean }) {
-            keyMessage = tr("এই কী আগেই যোগ করা আছে।", "This key is already saved.")
+        if (keys(voice).any { it.key == clean }) {
+            tell(voice, tr("এই কী আগেই যোগ করা আছে।", "This key is already saved."))
             return
         }
         testing = true
-        keyMessage = tr("কী পরীক্ষা করছি...", "Testing the key...")
+        tell(voice, tr("কী পরীক্ষা করছি...", "Testing the key..."))
         Thread {
-            val result = Ai.connect(name.trim(), clean, address)
+            val result = if (voice) VoiceApi.connect(name.trim(), clean) else Ai.connect(name.trim(), clean)
             main.post {
                 testing = false
                 result.fold(
                     onSuccess = {
-                        saveAccounts(accounts + it)
-                        keyMessage = tr("✓ কাজ করছে, সেভ হলো।", "✓ It works. Saved.")
+                        saveKeys(voice, keys(voice) + it)
+                        tell(voice, tr("✓ কাজ করছে, সেভ হলো।", "✓ It works. Saved."))
                         onSaved()
                     },
                     onFailure = {
-                        keyMessage = if (it is IllegalStateException) it.message.orEmpty()
-                        else tr("যোগাযোগ করা যায়নি। ইন্টারনেট ও ঠিকানা দেখুন।", "Could not connect. Check internet and address.")
+                        tell(voice, if (it is IllegalStateException) it.message.orEmpty()
+                        else tr("যোগাযোগ করা যায়নি। ইন্টারনেট দেখুন।", "Could not connect. Check the internet."))
                     }
                 )
             }
         }.start()
     }
 
-    private fun saveAccounts(list: List<Account>) {
-        accounts = list
-        store.accounts = list
+    private fun saveKeys(voice: Boolean, list: List<Account>) {
+        if (voice) {
+            voiceAccounts = list
+            store.voiceAccounts = list
+        } else {
+            accounts = list
+            store.accounts = list
+        }
     }
 
-    fun moveKey(index: Int, step: Int) {
+    fun moveKey(voice: Boolean, index: Int, step: Int) {
+        val list = keys(voice)
         val target = index + step
-        if (index !in accounts.indices || target !in accounts.indices) return
-        saveAccounts(accounts.toMutableList().also { it.add(target, it.removeAt(index)) })
+        if (index !in list.indices || target !in list.indices) return
+        saveKeys(voice, list.toMutableList().also { it.add(target, it.removeAt(index)) })
     }
 
-    fun removeKey(index: Int) {
-        saveAccounts(accounts.filterIndexed { i, _ -> i != index })
-        keyMessage = tr("কী সরানো হলো।", "Key removed.")
+    fun removeKey(voice: Boolean, index: Int) {
+        saveKeys(voice, keys(voice).filterIndexed { i, _ -> i != index })
+        tell(voice, tr("কী সরানো হলো।", "Key removed."))
+    }
+
+    fun switchApiVoice(on: Boolean) {
+        apiVoice = on
+        store.apiVoice = on
+        speaker.stop()
+        if (mode == Mode.SPEAKING) mode = Mode.IDLE
+        say(INTRO)
     }
 
     private fun stayAwake() {
