@@ -78,6 +78,14 @@ class CommandParserTest {
         assertNull(VoiceApi.detect("gsk_example"))
     }
 
+    @Test fun appNamesBySound() {
+        listOf("ক্লড" to "Claude", "ক্লট" to "Claude", "হোয়াটসঅ্যাপ" to "WhatsApp", "ফেসবুক" to "Facebook",
+            "মেসেঞ্জার" to "Messenger", "ক্রোম" to "Chrome", "জেমিনি" to "Gemini").forEach {
+            assertEquals(it.first, CommandParser.soundKey(it.second), CommandParser.soundKey(it.first))
+        }
+        assertEquals(Command.OpenApp(CommandParser.normalize("ক্লড")), parse("ক্লড খুলে দিবা"))
+    }
+
     @Test fun apiKeys() {
         assertEquals("Groq", Ai.detect("gsk_example")?.company)
         assertEquals("Gemini", Ai.detect("AIzaExample")?.company)

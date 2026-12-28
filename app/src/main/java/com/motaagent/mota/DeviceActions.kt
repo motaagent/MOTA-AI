@@ -51,9 +51,25 @@ class DeviceActions(private val context: Context) {
                 .map { it to distance(key(it.first), wanted) }
                 .filter { it.second <= wanted.length / 4 }
                 .minByOrNull { it.second }?.first
-            ?: return null
+            ?: CommandParser.soundKey(spoken).takeIf { it.length >= 2 }?.let { heard ->
+                val named = apps.map { it to CommandParser.soundKey(it.first) }
+                named.filter { it.second == heard }.minByOrNull { it.first.first.length }?.first
+                    ?: named.filter { heard.length >= 4 && it.second.startsWith(heard) }
+                        .minByOrNull { it.first.first.length }?.first
+            }
+            ?: return website(spoken)
         val intent = manager.getLaunchIntentForPackage(match.second) ?: return null
         return match.first to intent
+    }
+
+    /** Well-known services still open in the browser when their app is not installed. */
+    private fun website(spoken: String): Pair<String, Intent>? {
+        val heard = CommandParser.soundKey(spoken)
+        val site = listOf(
+            "ChatGPT" to "https://chatgpt.com", "Claude" to "https://claude.ai", "Gemini" to "https://gemini.google.com",
+            "Facebook" to "https://facebook.com", "YouTube" to "https://youtube.com"
+        ).firstOrNull { CommandParser.soundKey(it.first) == heard } ?: return null
+        return site.first to Intent(Intent.ACTION_VIEW, Uri.parse(site.second))
     }
 
     private fun distance(a: String, b: String): Int {

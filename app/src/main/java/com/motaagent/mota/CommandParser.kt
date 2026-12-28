@@ -163,6 +163,27 @@ object CommandParser {
         return rest.joinToString(" ")
     }
 
+    private val sounds = mapOf(
+        'ক' to "k", 'খ' to "k", 'গ' to "j", 'ঘ' to "j", 'ঙ' to "n", 'চ' to "c", 'ছ' to "c", 'জ' to "j", 'ঝ' to "j",
+        'ঞ' to "n", 'ট' to "t", 'ঠ' to "t", 'ড' to "t", 'ঢ' to "t", 'ণ' to "n", 'ত' to "t", 'থ' to "t", 'দ' to "t",
+        'ধ' to "t", 'ন' to "n", 'প' to "p", 'ফ' to "f", 'ব' to "b", 'ভ' to "b", 'ম' to "m", 'য' to "j", 'র' to "r",
+        'ল' to "l", 'শ' to "s", 'ষ' to "s", 'স' to "s", 'ং' to "n", 'ৎ' to "t"
+    )
+
+    /**
+     * How a name sounds, consonants only, so that a name heard in Bengali letters
+     * matches an app written in English ("ক্লড" and "Claude").
+     */
+    fun soundKey(name: String): String {
+        var t = normalize(name).replace(" ", "")
+        listOf("ph" to "f", "sh" to "s", "chr" to "kr", "ch" to "C", "th" to "t", "ck" to "k", "x" to "ks")
+            .forEach { t = t.replace(it.first, it.second) }
+        t = t.replace(Regex("c(?=[eiy])"), "s").replace("c", "k").replace("C", "c").replace("q", "k")
+            .replace("g", "j").replace("z", "j").replace("d", "t").replace("v", "b")
+        val key = t.map { sounds[it] ?: if (it in 'a'..'z' && it !in "aeiouhwy") it.toString() else "" }.joinToString("")
+        return key.replace(Regex("(.)\\1+"), "$1")
+    }
+
     /** true = yes, false = no, null = neither. Used to confirm actions by voice. */
     fun yesNo(text: String): Boolean? {
         val tokens = normalize(text).split(" ")
@@ -344,6 +365,8 @@ object CommandParser {
     private val politeWords = words("তো", "একটু", "প্লিজ", "আমার", "দয়া করে", "please", "ektu", "amar", "to")
 
     private val openPhrases = words(
+        "ওপেন করে দিবা", "ওপেন করে দিবেন", "ওপেন করে দিও", "খুলে দিবা", "খুলে দিবেন", "খুলে দিও",
+        "চালু করে দিবা", "খুলতে পারবা", "খুলতে পারবে", "ওপেন করতে পারবা", "ওপেন করতে পারবে", "বের করো", "বের করে দাও",
         "ওপেন করে দাও", "ওপেন করে দে", "ওপেন করো", "ওপেন করুন", "ওপেন কর", "ওপেন",
         "চালু করে দাও", "চালু করো", "চালু করুন", "চালু কর",
         "অন করে দাও", "অন করো", "খুলে দাও", "খুলে দে", "খোলো", "খুলো", "খুলুন", "খোল",

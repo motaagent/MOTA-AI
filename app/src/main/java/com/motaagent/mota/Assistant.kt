@@ -375,7 +375,11 @@ class Assistant(context: Context) {
 
     private fun understand(guesses: List<String>) {
         // Prefer a guess that is a known command over the recogniser's first choice.
+        // For "open ..." prefer the guess that names an installed app.
         val heard = guesses.firstOrNull {
+            val command = CommandParser.parse(CommandParser.afterWakeWord(it) ?: it)
+            command is Command.OpenApp && actions.findApp(command.name) != null
+        } ?: guesses.firstOrNull {
             CommandParser.parse(CommandParser.afterWakeWord(it) ?: it) !is Command.Chat
         } ?: guesses.first()
         note = tr("শুনলাম: ", "Heard: ") + heard
