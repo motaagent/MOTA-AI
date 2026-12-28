@@ -6,7 +6,6 @@ import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.net.Uri
 import java.util.Calendar
 import android.speech.SpeechRecognizer
 import androidx.compose.runtime.getValue
