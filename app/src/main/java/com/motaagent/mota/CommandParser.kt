@@ -175,7 +175,10 @@ object CommandParser {
      * matches an app written in English ("ক্লড" and "Claude").
      */
     fun soundKey(name: String): String {
+        // য-ফলা and য় are vowel sounds, ড় and ঢ় are r sounds.
         var t = normalize(name).replace(" ", "")
+            .replace("\u09cd\u09af", "").replace("\u09af\u09bc", "")
+            .replace("\u09a1\u09bc", "র").replace("\u09a2\u09bc", "র")
         listOf("ph" to "f", "sh" to "s", "chr" to "kr", "ch" to "C", "th" to "t", "ck" to "k", "x" to "ks")
             .forEach { t = t.replace(it.first, it.second) }
         t = t.replace(Regex("c(?=[eiy])"), "s").replace("c", "k").replace("C", "c").replace("q", "k")
