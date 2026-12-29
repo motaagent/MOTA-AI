@@ -129,7 +129,8 @@ class DeviceTest {
     @Test fun sideLight() {
         val context = instrumentation.targetContext
         shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
-        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        // Over the home screen: the phone's settings app hides other apps' windows.
+        context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         Thread.sleep(4000)
         val windows = context.getSystemService(WindowManager::class.java)
         var view: EdgeGlow? = null
@@ -141,7 +142,13 @@ class DeviceTest {
         }
         Thread.sleep(2000)
         shot("glow")
+        val picture = automation.takeScreenshot()
+        val corner = picture.getPixel(2, picture.height / 2)
         instrumentation.runOnMainSync { windows.removeView(view) }
+        Thread.sleep(1500)
+        val without = automation.takeScreenshot().getPixel(2, picture.height / 2)
+        Log.i("MOTATEST", "edge with light=$corner without=$without")
+        assertTrue("the light did not show", corner != without)
     }
 
     private fun shell(command: String) {
