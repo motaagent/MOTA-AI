@@ -107,7 +107,7 @@ class Store(context: Context) {
         set(value) = prefs.edit().putBoolean("ask_before_open", value).apply()
 
     var english: Boolean
-        get() = prefs.getBoolean("english", false)
+        get() = prefs.getBoolean("english", true)
         set(value) = prefs.edit().putBoolean("english", value).apply()
 
     var memories: List<String>

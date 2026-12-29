@@ -35,6 +35,8 @@ class ShobdoText(private val context: Context) {
                 view = WebView(context.applicationContext).apply {
                     settings.javaScriptEnabled = true
                     settings.blockNetworkLoads = true
+                    // Without this the hidden page is slowed down while another app is in front.
+                    setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(page: WebView?, url: String?) = ready.countDown()
                     }

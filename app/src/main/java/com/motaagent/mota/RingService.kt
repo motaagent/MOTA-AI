@@ -46,10 +46,10 @@ class RingService : Service() {
         val label = intent.getStringExtra(Alarms.LABEL).orEmpty()
         val tasks = store.tasks.take(3).joinToString(", ")
         message = if (label.isEmpty()) {
-            tr("হ্যালো বস, এখন $time বাজে। আপনার ওঠার সময় হয়ে গেছে।", "Hello boss, it is $time. Time to get up.") +
-                (if (tasks.isEmpty()) "" else tr(" আজকের কাজ: ", " Today's tasks: ") + tasks)
+            spoken("হ্যালো বস, এখন $time বাজে। আপনার ওঠার সময় হয়ে গেছে।", "Hello boss, it is $time. Time to get up.") +
+                (if (tasks.isEmpty()) "" else spoken(" আজকের কাজ: ", " Today's tasks: ") + tasks)
         } else {
-            tr("বস, এখন $time বাজে। আপনি বলতে বলেছিলেন: ", "Boss, it is $time. You asked me to tell you: ") + label
+            spoken("বস, এখন $time বাজে। আপনি বলতে বলেছিলেন: ", "Boss, it is $time. You asked me to tell you: ") + label
         }
         startForeground(2, notification())
         tts?.shutdown()
@@ -110,3 +110,6 @@ class RingService : Service() {
         fun stop(context: Context) = context.stopService(Intent(context, RingService::class.java))
     }
 }
+
+/** The ringing message is spoken: Bengali unless the conversation is in English. */
+private fun spoken(bn: String, en: String) = if (Talk.current == Talk.ENGLISH) en else bn

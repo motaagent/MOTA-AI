@@ -230,6 +230,7 @@ class OfflineVoice(private val context: Context) {
         speaking = true
         worker.execute {
             if (mine != generation) return@execute
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val note = crashNote(name)
             var track: AudioTrack? = null
             var written = 0
@@ -332,7 +333,7 @@ class OfflineVoice(private val context: Context) {
             AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
         )
-        .setBufferSizeInBytes(9600)
+        .setBufferSizeInBytes(maxOf(rate, AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2))
         .build()
 
     fun stop() {

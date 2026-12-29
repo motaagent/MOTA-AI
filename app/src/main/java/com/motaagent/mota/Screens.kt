@@ -740,7 +740,7 @@ private enum class Page { CONTROL, MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE
 
 @Composable
 private fun title(page: Page) = when (page) {
-    Page.CONTROL -> tr("স্ক্রিন নিয়ন্ত্রণ ও কন্টাক্ট", "Screen control and contacts")
+    Page.CONTROL -> tr("কন্টাক্ট ও সাইড লাইট", "Contacts and side light")
     Page.MIND -> tr("মাইন্ড এপিআই কী", "Mind API key")
     Page.VOICE_KEY -> tr("ভয়েসের এপিআই কী", "Voice API key")
     Page.THEME -> tr("থিম ও রং পরিবর্তন করুন", "Theme and colours")
@@ -790,29 +790,9 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
             when (current) {
                 null -> Unit
                 Page.CONTROL -> {
-                    Text(
-                        if (MotaAccess.instance != null) tr("✓ স্ক্রিন নিয়ন্ত্রণ চালু আছে", "✓ Screen control is on")
-                        else tr("স্ক্রিন নিয়ন্ত্রণ বন্ধ আছে", "Screen control is off"),
-                        color = if (MotaAccess.instance != null) Accent else Red, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        tr(
-                            "চালু করলে মোটা স্ক্রিন পড়তে, চাপ দিতে, স্ক্রল করতে, লিখতে ও মেসেজ পাঠাতে পারবে। শুধু আপনি বললে কাজ করে। টাকার অ্যাপে হাত দেয় না। পাঠানো, কেনা বা মোছার আগে জিজ্ঞেস করে।",
-                            "MOTA can then read, tap, scroll, type and send, only when you ask. It never touches money apps and asks before sending, buying or deleting."
-                        ),
-                        fontSize = 13.sp, color = Soft
-                    )
-                    Button(onClick = host::allowControl) { Text(tr("ফোনের সেটিংসে গিয়ে MOTA চালু করুন", "Turn MOTA on in phone settings")) }
+                    Button(onClick = host::allowContacts) { Text(tr("কন্টাক্টের অনুমতি (নাম বলে মেসেজ ও কল)", "Contacts (message and call by name)")) }
                     Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = host::allowContacts) { Text(tr("কন্টাক্টের অনুমতি (নাম বলে মেসেজ ও কল)", "Contacts (message and call by name)")) }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        tr(
-                            "বলে দেখুন: \"রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি\", \"ফেসবুকে ঢুকো\", \"নিচে স্ক্রল করো\", \"স্ক্রিনে কী আছে\", \"স্ক্রিন দেখো\"।",
-                            "Try: \"scroll down\", \"read screen\", \"tap Search\"."
-                        ),
-                        fontSize = 13.sp
-                    )
+                    OutlinedButton(onClick = host::allowOverlay) { Text(tr("অন্য অ্যাপের উপরে আলো ও বাটন দেখানোর অনুমতি", "Allow the side light and button over other apps")) }
                 }
                 Page.MIND -> Keys(assistant, false)
                 Page.VOICE_KEY -> {

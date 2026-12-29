@@ -11,6 +11,8 @@ import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.view.WindowManager
+import org.junit.Ignore
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +81,7 @@ class DeviceTest {
     }
 
     /** Screen control must read, tap, search and photograph a real app (the phone's settings). */
+    @Ignore("Screen control is not declared, so that phones allow the app to be installed.")
     @Test fun screenControl() {
         val context = instrumentation.targetContext
         shell("settings put secure enabled_accessibility_services ${context.packageName}/${MotaAccess::class.java.name}")
@@ -120,6 +123,25 @@ class DeviceTest {
         assertTrue("scroll failed", scrolled)
         assertTrue("search failed", searched == true)
         assertTrue("no screenshot", size > 0)
+    }
+
+    /** The side light over another app. */
+    @Test fun sideLight() {
+        val context = instrumentation.targetContext
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        Thread.sleep(4000)
+        val windows = context.getSystemService(WindowManager::class.java)
+        var view: EdgeGlow? = null
+        instrumentation.runOnMainSync {
+            view = EdgeGlow(context).also {
+                it.level = 0.8f
+                windows.addView(it, EdgeGlow.window())
+            }
+        }
+        Thread.sleep(2000)
+        shot("glow")
+        instrumentation.runOnMainSync { windows.removeView(view) }
     }
 
     private fun shell(command: String) {

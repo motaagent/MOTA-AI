@@ -203,7 +203,7 @@ class Assistant(context: Context) {
         Thread {
             val photo = Attachments.read(app, uri)
             main.post {
-                if (photo == null) answer(tr("বস, ছবিটা নিতে পারলাম না।", "Boss, I could not read the photo."))
+                if (photo == null) answer(spoken("বস, ছবিটা নিতে পারলাম না।", "Boss, I could not read the photo."))
                 else chat("এই ছবিতে কী দেখছ, বলো।", listOf(photo))
             }
         }.start()
@@ -212,8 +212,8 @@ class Assistant(context: Context) {
     fun openCamera() {
         val camera = onCamera
         when {
-            !store.camera -> answer(tr("বস, আগে সেটিংসে ক্যামেরা চালু করুন।", "Boss, turn the camera on in Settings first."))
-            camera == null || !visible -> answer(tr("বস, অ্যাপটা খুলে বলুন।", "Boss, open the app first."))
+            !store.camera -> answer(spoken("বস, আগে সেটিংসে ক্যামেরা চালু করুন।", "Boss, turn the camera on in Settings first."))
+            camera == null || !visible -> answer(spoken("বস, অ্যাপটা খুলে বলুন।", "Boss, open the app first."))
             else -> camera()
         }
     }
@@ -445,6 +445,9 @@ class Assistant(context: Context) {
 
     private var early: Runnable? = null
 
+    /** Whether the light at the sides of the screen should show: MOTA talks, or hears someone. */
+    val glowing get() = mode == Mode.SPEAKING || mode == Mode.THINKING || (mode == Mode.LISTENING && (level > 0.35f || early != null || status.startsWith(tr("শুনছি: ", "Hearing: "))))
+
     private fun dropEarly() {
         early?.let { main.removeCallbacks(it) }
         early = null
@@ -590,8 +593,8 @@ class Assistant(context: Context) {
 
     private fun recall(query: String) {
         val found = ArchiveSearch.find(archive.all().dropLast(1), query, System.currentTimeMillis())
-        if (found.isEmpty()) answer(tr("বস, এ নিয়ে আগের কোনো কথা খুঁজে পেলাম না।", "Boss, I found nothing earlier about that."))
-        else answer(tr("বস, আপনি বলেছিলেন: ", "Boss, you said: ") + found.joinToString("\n") { day(it.time) + " — " + it.text })
+        if (found.isEmpty()) answer(spoken("বস, এ নিয়ে আগের কোনো কথা খুঁজে পেলাম না।", "Boss, I found nothing earlier about that."))
+        else answer(spoken("বস, আপনি বলেছিলেন: ", "Boss, you said: ") + found.joinToString("\n") { day(it.time) + " — " + it.text })
     }
 
     /** Searches inside the app the user is in; in no app, the web. */
@@ -603,24 +606,35 @@ class Assistant(context: Context) {
         val target = front ?: recent.takeIf { visible || access == null }
         when {
             command.web || target == null || target.contains("chrome") || target.contains("browser") ->
-                openNow(tr("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
-            target.contains("youtube") -> openNow(tr("ইউটিউব সার্চ", "YouTube search")) { actions.youtube(command.query) }
-            Safety.moneyApp(target) -> answer(tr("বস, টাকার অ্যাপে আমি হাত দিই না।", "Boss, I do not touch money apps."))
-            access == null -> needControl()
+                openNow(spoken("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
+            target.contains("youtube") -> openNow(spoken("ইউটিউব সার্চ", "YouTube search")) { actions.youtube(command.query) }
+            Safety.moneyApp(target) -> answer(spoken("বস, টাকার অ্যাপে আমি হাত দিই না।", "Boss, I do not touch money apps."))
+            access == null -> {
+                if (actions.searchIn(target, command.query)) answer(spoken("সার্চ দিলাম, বস।", "Searched, boss."))
+                else {
+                    actions.copy(command.query)
+                    actions.openPackage(target)
+                    answer(spoken("বস, অ্যাপটা খুলে কথাটা কপি করে দিলাম। সার্চের ঘরে পেস্ট করুন।", "Boss, I opened the app and copied the words. Paste them into search."))
+                }
+            }
             else -> {
                 if (front == null) actions.openPackage(target)
                 main.postDelayed({
                     access.search(command.query) { ok ->
-                        if (ok) answer(tr("সার্চ দিলাম, বস।", "Searched, boss."))
-                        else answer(tr("বস, এই অ্যাপে সার্চের ঘর পেলাম না।", "Boss, I found no search box in this app."))
+                        if (ok) answer(spoken("সার্চ দিলাম, বস।", "Searched, boss."))
+                        else answer(spoken("বস, এই অ্যাপে সার্চের ঘর পেলাম না।", "Boss, I found no search box in this app."))
                     }
                 }, if (front == null) 2500L else 100L)
             }
         }
     }
 
+    /** Words MOTA says: Bengali unless the conversation itself is in English. */
+    private fun spoken(bn: String, en: String) = if (talk == Talk.ENGLISH) en else bn
+
     private fun needControl() = answer(
-        tr("বস, আগে সেটিংস থেকে \"স্ক্রিন নিয়ন্ত্রণ\" চালু করুন।", "Boss, first turn on Screen control in Settings.")
+        spoken("বস, এই ভার্সনে স্ক্রিন নিয়ন্ত্রণ নেই, কারণ এটা থাকলে ফোন অ্যাপ ইনস্টল করতে দেয় না।",
+            "Boss, this version has no screen control, because phones then refuse to install the app.")
     )
 
     private fun screen(command: Command.Screen) {
@@ -630,7 +644,7 @@ class Assistant(context: Context) {
         val wait = if (here == app.packageName) {
             val back = lastApp
             if (back == null || !actions.openPackage(back)) {
-                answer(tr("বস, ব্যাকগ্রাউন্ডে চালু করে অন্য অ্যাপে গিয়ে বলুন।", "Boss, run me in the background and say this inside the other app."))
+                answer(spoken("বস, ব্যাকগ্রাউন্ডে চালু করে অন্য অ্যাপে গিয়ে বলুন।", "Boss, run me in the background and say this inside the other app."))
                 return
             }
             1800L
@@ -641,15 +655,15 @@ class Assistant(context: Context) {
     private fun act(access: MotaAccess, command: Command.Screen) {
         val money = Safety.moneyApp(access.front())
         fun report(ok: Boolean) {
-            if (!ok) answer(tr("বস, কাজটা করতে পারলাম না।", "Boss, I could not do that."))
+            if (!ok) answer(spoken("বস, কাজটা করতে পারলাম না।", "Boss, I could not do that."))
         }
         val changes = command.action == ScreenAction.TAP || command.action == ScreenAction.TYPE || command.action == ScreenAction.FIRST_VIDEO
         if (money && (changes || command.action == ScreenAction.LOOK || command.action == ScreenAction.READ)) {
-            answer(tr("বস, টাকার অ্যাপ আমি পড়ি না, চাপও দিই না।", "Boss, I neither read nor touch money apps."))
+            answer(spoken("বস, টাকার অ্যাপ আমি পড়ি না, চাপও দিই না।", "Boss, I neither read nor touch money apps."))
             return
         }
         when (command.action) {
-            ScreenAction.READ -> access.screenText(700).let { answer(it.ifEmpty { tr("স্ক্রিনে কোনো লেখা পেলাম না।", "I found no words on the screen.") }) }
+            ScreenAction.READ -> access.screenText(700).let { answer(it.ifEmpty { spoken("স্ক্রিনে কোনো লেখা পেলাম না।", "I found no words on the screen.") }) }
             ScreenAction.LOOK -> look(access)
             ScreenAction.DOWN -> report(access.scroll(true))
             ScreenAction.UP -> report(access.scroll(false))
@@ -660,9 +674,9 @@ class Assistant(context: Context) {
             ScreenAction.TYPE -> report(access.type(command.text))
             ScreenAction.TAP -> {
                 val found = access.find(command.text)
-                if (found == null) answer(tr("বস, স্ক্রিনে \"${command.text}\" পেলাম না।", "Boss, I cannot see \"${command.text}\"."))
+                if (found == null) answer(spoken("বস, স্ক্রিনে \"${command.text}\" পেলাম না।", "Boss, I cannot see \"${command.text}\"."))
                 else if (Safety.risky(found.first)) {
-                    ask(tr("\"${found.first}\" বাটনে চাপ দেব?", "Tap \"${found.first}\"?")) {
+                    ask(spoken("\"${found.first}\" বাটনে চাপ দেব?", "Tap \"${found.first}\"?")) {
                         // The screen may have changed while the question was open.
                         access.find(command.text)?.let { access.tap(it.second) } == true
                     }
@@ -674,7 +688,7 @@ class Assistant(context: Context) {
     /** Sends a picture of the screen to the AI, after a yes. */
     private fun look(access: MotaAccess) {
         if (accounts.isEmpty()) {
-            answer(access.screenText(700).ifEmpty { tr("বুঝতে হলে এআই কী লাগবে, বস।", "I need an AI key to understand it, boss.") })
+            answer(access.screenText(700).ifEmpty { spoken("বুঝতে হলে এআই কী লাগবে, বস।", "I need an AI key to understand it, boss.") })
             return
         }
         access.picture { picture ->
@@ -687,7 +701,7 @@ class Assistant(context: Context) {
                     plain = true
                 )
             }
-            pending = Pending(tr("স্ক্রিনের ছবি এআই-কে পাঠাব?", "Send a picture of the screen to the AI?")) {
+            pending = Pending(spoken("স্ক্রিনের ছবি এআই-কে পাঠাব?", "Send a picture of the screen to the AI?")) {
                 send()
                 true
             }
@@ -697,21 +711,21 @@ class Assistant(context: Context) {
 
     private fun contact(name: String): Contact? {
         if (!Contacts.allowed(app)) {
-            answer(tr("বস, আগে সেটিংসে কন্টাক্টের অনুমতি দিন।", "Boss, first allow contacts in Settings."))
+            answer(spoken("বস, আগে সেটিংসে কন্টাক্টের অনুমতি দিন।", "Boss, first allow contacts in Settings."))
             return null
         }
         val found = Contacts.find(app, name)
         if (found.size == 1) return found[0]
         answer(
-            if (found.isEmpty()) tr("বস, কন্টাক্টে \"$name\" পেলাম না।", "Boss, no contact named \"$name\".")
-            else tr("বস, কয়েকজন আছে: ", "Boss, there are several: ") + found.take(5).joinToString { it.name } + tr("। পুরো নাম বলুন।", ". Say the full name.")
+            if (found.isEmpty()) spoken("বস, কন্টাক্টে \"$name\" পেলাম না।", "Boss, no contact named \"$name\".")
+            else spoken("বস, কয়েকজন আছে: ", "Boss, there are several: ") + found.take(5).joinToString { it.name } + spoken("। পুরো নাম বলুন।", ". Say the full name.")
         )
         return null
     }
 
     private fun callName(name: String) {
         val person = contact(name) ?: return
-        ask(tr("${person.name} (${person.number})-কে কল করার জন্য ডায়ালার খুলব?", "Open the dialer for ${person.name} (${person.number})?")) {
+        ask(spoken("${person.name} (${person.number})-কে কল করার জন্য ডায়ালার খুলব?", "Open the dialer for ${person.name} (${person.number})?")) {
             actions.dial(person.number)
         }
     }
@@ -719,7 +733,7 @@ class Assistant(context: Context) {
     private fun messageTo(command: Command.MessageTo) {
         val person = contact(command.name) ?: return
         val way = if (command.whatsApp) "WhatsApp" else "SMS"
-        ask(tr("${person.name} (${person.number})-কে $way-এ পাঠাব: \"${command.text}\"?", "Send to ${person.name} (${person.number}) by $way: \"${command.text}\"?")) {
+        ask(spoken("${person.name} (${person.number})-কে $way-এ পাঠাব: \"${command.text}\"?", "Send to ${person.name} (${person.number}) by $way: \"${command.text}\"?")) {
             val opened = actions.messageTo(person.number, command.text, command.whatsApp)
             if (opened) {
                 used(if (command.whatsApp) "com.whatsapp" else null)
@@ -733,16 +747,16 @@ class Assistant(context: Context) {
     private fun pressSendSoon(whatsApp: Boolean, tries: Int) {
         val access = MotaAccess.instance
         if (access == null) {
-            answer(tr("বস, মেসেজ লিখে দিলাম। সেন্ড চাপুন।", "Boss, the message is ready. Press send."))
+            answer(spoken("বস, মেসেজ লিখে দিলাম। সেন্ড চাপুন।", "Boss, the message is ready. Press send."))
             return
         }
         main.postDelayed({
             val front = access.front().orEmpty()
             val there = if (whatsApp) front == "com.whatsapp" else front.contains("mms") || front.contains("messaging")
             when {
-                there && access.pressSend() -> answer(tr("পাঠিয়ে দিলাম, বস।", "Sent, boss."))
+                there && access.pressSend() -> answer(spoken("পাঠিয়ে দিলাম, বস।", "Sent, boss."))
                 tries > 0 -> pressSendSoon(whatsApp, tries - 1)
-                else -> answer(tr("বস, সেন্ড চাপতে পারিনি। আপনি চাপুন।", "Boss, I could not press send. Please press it."))
+                else -> answer(spoken("বস, সেন্ড চাপতে পারিনি। আপনি চাপুন।", "Boss, I could not press send. Please press it."))
             }
         }, 900)
     }
@@ -770,7 +784,7 @@ class Assistant(context: Context) {
     }
 
     private fun food(item: String) {
-        val what = item.ifEmpty { tr("খাবার", "food") }
+        val what = item.ifEmpty { spoken("খাবার", "food") }
         ask(say4(
             "ফুডপান্ডা খুলব? \"$what\" কপি করে রাখব, সার্চে পেস্ট করবেন। অর্ডার আর টাকা দেওয়া আপনি নিজে করবেন।",
             "Open foodpanda? I will copy \"$what\" for you to paste into search. You order and pay yourself.",
@@ -787,9 +801,9 @@ class Assistant(context: Context) {
             model = made
             answer(say4("এই নিন বস। আঙুল দিয়ে ঘুরিয়ে দেখুন।", "Here it is, boss. Turn it with your finger.", "लीजिए, उँगली से घुमाकर देखिए।", "لیجیے، انگلی سے گھما کر دیکھیں۔"))
         }
-        fun sorry() = answer(tr("বস, এটা বানাতে পারলাম না। এগুলো পারি: ", "Boss, I could not make that. I can make: ") + Shapes.available)
+        fun sorry() = answer(spoken("বস, এটা বানাতে পারলাম না। এগুলো পারি: ", "Boss, I could not make that. I can make: ") + Shapes.available)
         if (!visible) {
-            answer(tr("বস, অ্যাপটা খুলে বলুন।", "Boss, open the app first."))
+            answer(spoken("বস, অ্যাপটা খুলে বলুন।", "Boss, open the app first."))
             return
         }
         Shapes.preset(subject)?.let { show(it); return }
@@ -816,7 +830,7 @@ class Assistant(context: Context) {
             is Command.Torch -> done(actions.torch(command.on), if (command.on) say4("টর্চ জ্বালালাম।", "Torch on.", "टॉर्च चालू।", "ٹارچ آن۔") else say4("টর্চ বন্ধ করলাম।", "Torch off.", "टॉर्च बंद।", "ٹارچ بند۔"))
             is Command.Volume -> done(actions.volume(command.up), if (command.up) say4("ভলিউম বাড়ালাম।", "Volume up.", "आवाज़ बढ़ा दी।", "آواز بڑھا دی۔") else say4("ভলিউম কমালাম।", "Volume down.", "आवाज़ कम कर दी।", "آواز کم کر دی۔"))
             is Command.YouTube -> openNow(
-                tr("ইউটিউব", "YouTube"),
+                spoken("ইউটিউব", "YouTube"),
                 say4("বস, ইউটিউবে ${command.query} সার্চ দিচ্ছি।", "Boss, searching YouTube for ${command.query}.",
                     "बॉस, यूट्यूब पर ${command.query} खोज रहा हूँ।", "باس، یوٹیوب پر ${command.query} تلاش کر رہا ہوں۔")
             ) {
@@ -827,7 +841,7 @@ class Assistant(context: Context) {
                     actions.youtube(command.query).also { main.postDelayed({ access.playFirstVideo() }, 4000) }
                 } else if (command.play) actions.playSong(command.query) else actions.youtube(command.query)
             }
-            is Command.SendMessage -> openNow(if (command.whatsApp) "WhatsApp" else tr("মেসেজ", "Messages")) {
+            is Command.SendMessage -> openNow(if (command.whatsApp) "WhatsApp" else spoken("মেসেজ", "Messages")) {
                 actions.message(command.text, command.whatsApp)
             }
             is Command.Search -> search(command)
@@ -889,19 +903,19 @@ class Assistant(context: Context) {
             Command.LastPhoto -> lastPhoto()
             Command.Camera -> openCamera()
             Command.CloseApp ->
-                openNow(tr("হোম স্ক্রিন", "home screen")) { actions.goHome() }
+                openNow(spoken("হোম স্ক্রিন", "home screen")) { actions.goHome() }
             is Command.AskChatGpt -> openNow("ChatGPT") { actions.chatGpt(command.query) }
             is Command.ChatGptImage -> chatGptImage(command.subject)
             is Command.Food -> food(command.item)
             is Command.Model3d -> show3d(command.subject)
             is Command.Steps -> steps(command.list)
             Command.GoodMorning -> {
-                val work = if (tasks.isEmpty()) "" else tr(" আজকের কাজ: ", " Today's tasks: ") + tasks.joinToString("; ")
+                val work = if (tasks.isEmpty()) "" else spoken(" আজকের কাজ: ", " Today's tasks: ") + tasks.joinToString("; ")
                 answer(say4("শুভ সকাল বস! এখন " + now("h:mm a") + ", আজ " + now("EEEE") + "।", "Good morning boss! It is " + now("h:mm a") + ", " + now("EEEE") + ".", "सुप्रभात बॉस! अभी " + now("h:mm a") + " है।", "صبح بخیر باس! ابھی " + now("h:mm a") + " ہے۔") + work)
             }
             Command.GoodNight -> {
                 actions.torch(false)
-                val work = if (tasks.isEmpty()) "" else tr(" বাকি কাজ: ", " Still to do: ") + tasks.joinToString("; ")
+                val work = if (tasks.isEmpty()) "" else spoken(" বাকি কাজ: ", " Still to do: ") + tasks.joinToString("; ")
                 answer(say4("শুভ রাত্রি বস। ভালো ঘুম হোক।", "Good night, boss. Sleep well.", "शुभ रात्रि बॉस।", "شب بخیر باس۔") + work)
             }
         }
@@ -925,11 +939,11 @@ class Assistant(context: Context) {
         // Without a working connection the small offline mind answers what it can.
         think({ keys -> Ai.reply(keys, history, memory, files) }, { if (files.isEmpty()) offline(text) else null }) { reply ->
             if (plain) {
-                val spoken = reply.lines().filterNot {
+                val words = reply.lines().filterNot {
                     val line = it.trim()
                     line.startsWith("CMD:") || line.startsWith("MAIL:") || line.startsWith("MEMORY:")
                 }.joinToString("\n").trim()
-                answer(spoken.ifEmpty { tr("বস, বুঝতে পারলাম না।", "Boss, I could not tell.") }, ai = false)
+                answer(words.ifEmpty { spoken("বস, বুঝতে পারলাম না।", "Boss, I could not tell.") }, ai = false)
                 return@think
             }
             if (reply.trim().startsWith("MAIL:")) {
@@ -1014,7 +1028,7 @@ class Assistant(context: Context) {
     ) {
         val keys = accounts
         if (keys.isEmpty()) {
-            answer(tr("এআই-এর জন্য সেটিংসে আপনার বিনামূল্যের এপিআই কী দিন।", "Add your free API key in Settings for AI answers."))
+            answer(spoken("এআই-এর জন্য সেটিংসে আপনার বিনামূল্যের এপিআই কী দিন।", "Add your free API key in Settings for AI answers."))
             return
         }
         mode = Mode.THINKING
@@ -1030,9 +1044,12 @@ class Assistant(context: Context) {
                     onSuccess = onText,
                     onFailure = { error ->
                         val reason = if (error is IllegalStateException) error.message.orEmpty()
-                        else tr("এআই-এর সাথে যোগাযোগ করা যায়নি। ইন্টারনেট দেখুন।", "Could not reach the AI. Check the internet.")
+                        else spoken("এআই-এর সাথে যোগাযোগ করা যায়নি। ইন্টারনেট দেখুন।", "Could not reach the AI. Check the internet.")
+                        // Problems reported in English are announced in Bengali first.
+                        val bengali = talk != Talk.BENGALI || reason.any { it in '\u0980'..'\u09FF' }
+                        val said = if (bengali) reason else "বস, এআই থেকে উত্তর পেলাম না। $reason"
                         val own = fallback()
-                        answer(if (own == null) reason else "$reason\n$own")
+                        answer(if (own == null) said else "$said\n$own")
                     }
                 )
             }
@@ -1083,7 +1100,9 @@ class Assistant(context: Context) {
         stopListening()
         if ((visible || background) && speaker.speak(text)) {
             mode = Mode.SPEAKING
-            listenWhileSpeaking(text)
+            main.removeCallbacks(bargeTask)
+            bargeTask = Runnable { if (mode == Mode.SPEAKING) listenWhileSpeaking(text) }
+            main.postDelayed(bargeTask, 700)
             main.removeCallbacks(speechCheck)
             main.postDelayed(speechCheck, 6000)
         } else {

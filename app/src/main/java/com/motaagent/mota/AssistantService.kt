@@ -49,7 +49,8 @@ class AssistantService : Service() {
         }
         assistant.switchBackground(true)
         showBubble()
-        assistant.onNotice = ::showPanel
+        main.removeCallbacks(watch)
+        main.post(watch)
         return START_NOT_STICKY
     }
 
@@ -74,51 +75,27 @@ class AssistantService : Service() {
             .build()
     }
 
-    private var panel: TextView? = null
+    private var glow: EdgeGlow? = null
     private val main = Handler(Looper.getMainLooper())
-    private val hidePanel = Runnable { removePanel() }
 
-    /** Slides a card in from the side for a few seconds, so the user sees MOTA respond. */
-    private fun showPanel(text: String) {
-        if (!Settings.canDrawOverlays(this)) return
-        val windows = getSystemService(WindowManager::class.java)
-        val density = resources.displayMetrics.density
-        val view = panel ?: TextView(this).apply {
-            textSize = 15f
-            maxLines = 4
-            val pad = (14 * density).toInt()
-            setPadding(pad, pad, pad, pad)
+    private val watch = object : Runnable {
+        override fun run() {
+            val active = assistant.glowing
+            if (active) showGlow() else removeGlow()
+            glow?.level = assistant.level
+            main.postDelayed(this, if (active) 80L else 200L)
         }
-        view.setTextColor(Ui.colors[3])
-        view.background = GradientDrawable().apply {
-            setColor(Ui.colors[0])
-            cornerRadius = 24 * density
-            setStroke((2 * density).toInt(), Ui.colors[1])
-        }
-        view.text = tr("✨ মোটা", "✨ MOTA") + "\n$text"
-        if (panel == null) {
-            val params = WindowManager.LayoutParams(
-                (250 * density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                x = (8 * density).toInt()
-                alpha = 0.8f
-            }
-            if (!runCatching { windows.addView(view, params) }.isSuccess) return
-            panel = view
-            view.translationX = 250 * density
-            view.animate().translationX(0f).setDuration(250).start()
-        }
-        main.removeCallbacks(hidePanel)
-        main.postDelayed(hidePanel, 6000)
     }
 
-    private fun removePanel() {
-        panel?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
-        panel = null
+    private fun showGlow() {
+        if (glow != null || !Settings.canDrawOverlays(this)) return
+        val view = EdgeGlow(this)
+        if (runCatching { getSystemService(WindowManager::class.java).addView(view, EdgeGlow.window()) }.isSuccess) glow = view
+    }
+
+    private fun removeGlow() {
+        glow?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
+        glow = null
     }
 
     /** A small draggable icon over other apps; tapping it opens MOTA. */
@@ -175,9 +152,8 @@ class AssistantService : Service() {
     }
 
     override fun onDestroy() {
-        assistant.onNotice = null
-        main.removeCallbacks(hidePanel)
-        removePanel()
+        main.removeCallbacks(watch)
+        removeGlow()
         bubble?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         bubble = null
         assistant.switchBackground(false)

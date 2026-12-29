@@ -90,6 +90,11 @@ class DeviceActions(private val context: Context) {
 
     fun openPackage(name: String) = context.packageManager.getLaunchIntentForPackage(name)?.let { start(it) } == true
 
+    /** Asks another app to search for the words; false if it cannot be asked. */
+    fun searchIn(packageName: String, query: String): Boolean =
+        if (packageName == "com.android.vending") start(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(query))).setPackage(packageName))
+        else start(Intent(Intent.ACTION_SEARCH).setPackage(packageName).putExtra(android.app.SearchManager.QUERY, query))
+
     /** Opens the chat with this person and the words already typed. */
     fun messageTo(number: String, text: String, whatsApp: Boolean): Boolean = start(
         if (whatsApp) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + Contacts.international(number) + "?text=" + Uri.encode(text)))
