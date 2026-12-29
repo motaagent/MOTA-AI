@@ -2,8 +2,10 @@ package com.motaagent.mota
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.util.Base64
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
@@ -44,6 +46,31 @@ class DeviceTest {
         }
         Thread.sleep(6000)
         shot("home")
+        // Type a command the way the user would and photograph the 3D model.
+        val box = find(instrumentation.uiAutomation.rootInActiveWindow) { it.isEditable }
+        assertTrue("no text box", box != null)
+        val text = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "3d house banao") }
+        box!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)
+        Thread.sleep(1500)
+        val send = find(instrumentation.uiAutomation.rootInActiveWindow) {
+            it.contentDescription?.toString() in listOf("পাঠাও", "Send")
+        }
+        assertTrue("no send button", send != null)
+        var target = send
+        while (target != null && !target.isClickable) target = target.parent
+        target!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Thread.sleep(4000)
+        assertTrue("no 3D dialog", find(instrumentation.uiAutomation.rootInActiveWindow) {
+            it.text?.toString()?.contains("3D") == true || it.text?.toString()?.contains("থ্রিডি:") == true
+        } != null)
+        shot("model")
+    }
+
+    private fun find(node: AccessibilityNodeInfo?, wanted: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (wanted(node)) return node
+        for (i in 0 until node.childCount) find(node.getChild(i), wanted)?.let { return it }
+        return null
     }
 
     private fun shot(name: String) {

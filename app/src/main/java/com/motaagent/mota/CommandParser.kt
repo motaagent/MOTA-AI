@@ -32,6 +32,11 @@ sealed class Command {
     data class Remember(val text: String) : Command()
     data class AddTask(val text: String) : Command()
     data class Navigate(val place: String) : Command()
+    data class Food(val item: String) : Command()
+    data class Model3d(val subject: String) : Command()
+    data class Steps(val list: List<Command>) : Command()
+    object GoodMorning : Command()
+    object GoodNight : Command()
 }
 
 /** Turns what the user said (Bengali or English) into a command. Pure Kotlin, unit tested. */
@@ -82,6 +87,9 @@ object CommandParser {
         val tokens = t.split(" ")
 
         parseControl(t)?.let { return it }
+        parseSteps(t)?.let { return it }
+        if (t in words("শুভ সকাল", "গুড মর্নিং", "good morning", "shuvo sokal")) return Command.GoodMorning
+        if (t in words("শুভ রাত্রি", "শুভ রাত", "গুড নাইট", "good night", "shuvo ratri")) return Command.GoodNight
         if (t.hasAny(words("অ্যালার্ম", "এলার্ম", "alarm")) &&
             t.hasAny(words("বাতিল", "বন্ধ", "cancel", "stop", "off"))
         ) {
@@ -91,6 +99,8 @@ object CommandParser {
             return Command.ShowMota
         }
         parseChatGpt(t)?.let { return it }
+        parse3d(t)?.let { return it }
+        parseFood(t)?.let { return it }
         if (t.hasAny(words("ক্যামেরা দিয়ে দেখ", "ক্যামেরায় দেখ", "সামনে কি আছে দেখ", "সামনে কী আছে দেখ", "look through camera", "camera diye dekho"))) {
             return Command.Camera
         }
@@ -388,6 +398,51 @@ object CommandParser {
         val endings = words("বন্ধ করো", "বন্ধ করে দাও", "বন্ধ কর", "কেটে দাও", "close koro", "bondho koro", "bondho kore dao")
         val closes = endings.any { t.endsWith(" $it") } || t.startsWith("close ")
         return if (closes && t.split(" ").size <= 6) Command.CloseApp else null
+    }
+
+    /** "টর্চ জ্বালাও আর ভলিউম বাড়াও": only for harmless actions, and an app only as the last one. */
+    private fun parseSteps(t: String): Command? {
+        val joiners = words("তারপরে", "তারপর", "এবং", "আর", "and then", "and").joinToString("|")
+        val parts = t.split(Regex(" (?:$joiners) "))
+        if (parts.size !in 2..4) return null
+        val list = parts.map { parse(it) }
+        val safe = list.withIndex().all { (i, c) ->
+            c is Command.Torch || c is Command.Volume || c is Command.Alarm || c == Command.Time || c == Command.Date ||
+                (c is Command.OpenApp && i == list.lastIndex)
+        }
+        return if (safe) Command.Steps(list) else null
+    }
+
+    private val threeD = words("থ্রিডি", "থ্রি ডি", "ত্রিমাত্রিক", "3ডি", "3 ডি", "3d", "3 d")
+
+    private fun parse3d(t: String): Command? {
+        val name = threeD.firstOrNull { t.contains(it) } ?: return null
+        val verbs = words("বানাও", "বানিয়ে", "বানিয়ে", "দেখাও", "তৈরি", "আঁকো", "make", "show", "create", "banao", "dekhao")
+        if (t.split(" ").size > 9 || !t.hasAny(verbs)) return null
+        val drop = verbs + words("করো", "কর", "করে", "দাও", "দে", "একটা", "একটি", "আমাকে", "মডেল", "model", "a", "an", "me", "of", "বস", "মোটা")
+        return Command.Model3d(t.replace(name, " ").replace(Regex("\\s+"), " ").trim().without(drop))
+    }
+
+    private val orderEndings = words(
+        "অর্ডার করে দাও", "অর্ডার করো", "অর্ডার কর", "অর্ডার করুন", "অর্ডার দাও", "অর্ডার দে", "অর্ডার দিন",
+        "order koro", "order kore dao", "order dao"
+    )
+    private val foods = words(
+        "খাবার", "বিরিয়ানি", "বিরিয়ানি", "কাচ্চি", "তেহারি", "খিচুড়ি", "বার্গার", "পিজ্জা", "পিৎজা", "চিকেন", "ফ্রাই", "নুডলস", "চাউমিন",
+        "শর্মা", "কাবাব", "রোল", "স্যান্ডউইচ", "মিষ্টি", "আইসক্রিম", "কফি", "জুস", "পরোটা", "নান", "ভাত", "মাছ", "ফুচকা",
+        "ফুডপান্ডা", "foodpanda", "food", "biryani", "burger", "pizza", "chicken", "kacchi"
+    )
+
+    /** Only finds the food; the user chooses, orders and pays in the delivery app. */
+    private fun parseFood(t: String): Command? {
+        val ending = orderEndings.firstOrNull { t.endsWith(" $it") }
+        val rest = ending?.let { t.removeSuffix(it) }
+            ?: if (t.startsWith("order ")) t.removePrefix("order ") else return null
+        if (rest.split(" ").size > 7 || !rest.hasAny(foods)) return null
+        val item = rest.trim().without(
+            words("খাবার", "ফুডপান্ডা", "ফুডপান্ডায়", "ফুডপান্ডাতে", "foodpanda", "food", "থেকে", "তে", "একটা", "একটি", "আমার", "জন্য", "আমাকে", "বস", "মোটা", "a", "an", "some", "from", "on")
+        )
+        return Command.Food(item)
     }
 
     private val politeWords = words("তো", "একটু", "প্লিজ", "আমার", "দয়া করে", "please", "ektu", "amar", "to")

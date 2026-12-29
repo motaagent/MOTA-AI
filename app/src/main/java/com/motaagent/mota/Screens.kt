@@ -163,6 +163,7 @@ fun MotaScreen(assistant: Assistant, host: Host) {
                     InputBar(assistant, host) { screen = Screen.CHAT }
                 }
             }
+            assistant.model?.let { ModelDialog(it, assistant::closeModel) }
             assistant.pending?.let { pending ->
                 AlertDialog(
                     onDismissRequest = { assistant.confirm(false) },

@@ -88,6 +88,15 @@ class DeviceActions(private val context: Context) {
 
     fun open(intent: Intent) = start(intent)
 
+    fun copy(text: String) {
+        context.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("MOTA", text))
+    }
+
+    /** The foodpanda app if it is installed, otherwise its website. */
+    fun foodApp() = findApp("foodpanda")?.let { start(it.second) }
+        ?: start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.foodpanda.com.bd")))
+
     /** Android does not let one app close another, so this returns to the home screen. */
     fun goHome() = start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
 

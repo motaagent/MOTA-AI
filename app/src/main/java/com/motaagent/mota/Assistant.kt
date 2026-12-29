@@ -83,6 +83,10 @@ class Assistant(context: Context) {
         private set
     var attachments by mutableStateOf(listOf<Attachment>())
         private set
+    /** The 3D model on screen, if any. */
+    var model by mutableStateOf<Model?>(null)
+        private set
+    private val mind = OfflineMind()
 
     /** How loud the microphone hears the user, 0 to 1. */
     var level by mutableStateOf(0f)
@@ -420,6 +424,10 @@ class Assistant(context: Context) {
         if (read.any { it == null }) status = tr("কিছু ফাইল নেওয়া যায়নি (ছবি, পিডিএফ বা লেখা, ৪ এমবি-র মধ্যে দিন)।", "Some files could not be added (photo, PDF or text, up to 4 MB).")
     }
 
+    fun closeModel() {
+        model = null
+    }
+
     fun clearAttachments() {
         attachments = emptyList()
     }
@@ -509,6 +517,12 @@ class Assistant(context: Context) {
         mode = Mode.IDLE
         pending = null
         val command = CommandParser.parse(text)
+        mind.listen(text)
+        if (attachments.isEmpty() && command is Command.Chat && accounts.isEmpty()) {
+            add(Message(true, text, ai = true))
+            answer(offline(text) ?: mind.unknown(talk == Talk.BENGALI), ai = true)
+            return
+        }
         if (attachments.isNotEmpty() || command is Command.Chat) {
             val files = attachments
             attachments = emptyList()
@@ -517,6 +531,66 @@ class Assistant(context: Context) {
         }
         add(Message(true, text))
         execute(command)
+    }
+
+    private fun offline(text: String) = mind.reply(text, talk == Talk.BENGALI, memories, tasks)
+
+    /** Does several harmless things in one go and reports them together. */
+    private fun steps(list: List<Command>) {
+        val failed = say4("একটা কাজ হয়নি।", "One step failed.", "एक काम नहीं हुआ।", "ایک کام نہیں ہوا۔")
+        val report = list.filterNot { it is Command.OpenApp }.joinToString(" ") { step ->
+            when (step) {
+                is Command.Torch -> if (actions.torch(step.on)) say4("টর্চ ঠিক করলাম।", "Torch done.", "टॉर्च हो गई।", "ٹارچ ہو گئی۔") else failed
+                is Command.Volume -> if (actions.volume(step.up)) say4("ভলিউম বদলালাম।", "Volume changed.", "आवाज़ बदल दी।", "آواز بدل دی۔") else failed
+                is Command.Alarm -> if (Alarms.set(app, step.hour, step.minute, "")) clock(step.hour, step.minute).let { say4("$it-এ অ্যালার্ম দিলাম।", "Alarm set for $it.", "$it का अलार्म लगाया।", "$it کا الارم لگایا۔") } else failed
+                Command.Time -> say4("এখন " + now("h:mm a") + "।", "It is " + now("h:mm a") + ".", "अभी " + now("h:mm a") + "।", "ابھی " + now("h:mm a") + "۔")
+                Command.Date -> say4("আজ " + now("d MMMM") + "।", "Today is " + now("d MMMM") + ".", "आज " + now("d MMMM") + "।", "آج " + now("d MMMM") + "۔")
+                else -> ""
+            }
+        }
+        val opening = list.last() as? Command.OpenApp
+        if (opening == null) answer(report) else {
+            add(Message(false, report))
+            execute(opening)
+        }
+    }
+
+    private fun food(item: String) {
+        val what = item.ifEmpty { tr("খাবার", "food") }
+        ask(say4(
+            "ফুডপান্ডা খুলব? \"$what\" কপি করে রাখব, সার্চে পেস্ট করবেন। অর্ডার আর টাকা দেওয়া আপনি নিজে করবেন।",
+            "Open foodpanda? I will copy \"$what\" for you to paste into search. You order and pay yourself.",
+            "फ़ूडपांडा खोलूँ? \"$what\" कॉपी कर दूँगी। ऑर्डर और भुगतान आप ख़ुद करें।",
+            "فوڈ پانڈا کھولوں؟ \"$what\" کاپی کر دوں گی۔ آرڈر اور ادائیگی آپ خود کریں۔"
+        )) {
+            if (item.isNotEmpty()) actions.copy(item)
+            actions.foodApp()
+        }
+    }
+
+    private fun show3d(subject: String) {
+        fun show(made: Model) {
+            model = made
+            answer(say4("এই নিন বস। আঙুল দিয়ে ঘুরিয়ে দেখুন।", "Here it is, boss. Turn it with your finger.", "लीजिए, उँगली से घुमाकर देखिए।", "لیجیے، انگلی سے گھما کر دیکھیں۔"))
+        }
+        fun sorry() = answer(tr("বস, এটা বানাতে পারলাম না। এগুলো পারি: ", "Boss, I could not make that. I can make: ") + Shapes.available)
+        if (!visible) {
+            answer(tr("বস, অ্যাপটা খুলে বলুন।", "Boss, open the app first."))
+            return
+        }
+        Shapes.preset(subject)?.let { show(it); return }
+        if (subject.isEmpty() || accounts.isEmpty()) {
+            sorry()
+            return
+        }
+        val request = "Build a simple 3D model of: $subject. Output only shape lines, at most 30, no other text. Formats: " +
+            "box x y z width height depth #RRGGBB | pyramid x y z width height depth #RRGGBB | " +
+            "cylinder x y z radius height #RRGGBB | sphere x y z radius #RRGGBB. " +
+            "x y z is the centre, y is up, keep everything between -5 and 5."
+        think({ keys -> Ai.reply(keys, listOf(Message(true, request, ai = true))) }) { reply ->
+            val made = Shapes.read(subject, reply)
+            if (made == null) sorry() else show(made)
+        }
     }
 
     private fun execute(command: Command) {
@@ -592,6 +666,18 @@ class Assistant(context: Context) {
                 openNow(tr("হোম স্ক্রিন", "home screen")) { actions.goHome() }
             is Command.AskChatGpt -> openNow("ChatGPT") { actions.chatGpt(command.query) }
             is Command.ChatGptImage -> chatGptImage(command.subject)
+            is Command.Food -> food(command.item)
+            is Command.Model3d -> show3d(command.subject)
+            is Command.Steps -> steps(command.list)
+            Command.GoodMorning -> {
+                val work = if (tasks.isEmpty()) "" else tr(" আজকের কাজ: ", " Today's tasks: ") + tasks.joinToString("; ")
+                answer(say4("শুভ সকাল বস! এখন " + now("h:mm a") + ", আজ " + now("EEEE") + "।", "Good morning boss! It is " + now("h:mm a") + ", " + now("EEEE") + ".", "सुप्रभात बॉस! अभी " + now("h:mm a") + " है।", "صبح بخیر باس! ابھی " + now("h:mm a") + " ہے۔") + work)
+            }
+            Command.GoodNight -> {
+                actions.torch(false)
+                val work = if (tasks.isEmpty()) "" else tr(" বাকি কাজ: ", " Still to do: ") + tasks.joinToString("; ")
+                answer(say4("শুভ রাত্রি বস। ভালো ঘুম হোক।", "Good night, boss. Sleep well.", "शुभ रात्रि बॉस।", "شب بخیر باس۔") + work)
+            }
         }
     }
 
@@ -608,7 +694,8 @@ class Assistant(context: Context) {
         add(Message(true, shown, ai = true))
         val history = messages
         val memory = memories
-        think({ keys -> Ai.reply(keys, history, memory, files) }) { reply ->
+        // Without a working connection the small offline mind answers what it can.
+        think({ keys -> Ai.reply(keys, history, memory, files) }, { if (files.isEmpty()) offline(text) else null }) { reply ->
             if (reply.trim().startsWith("MAIL:")) {
                 val draft = reply.trim().removePrefix("MAIL:")
                 val subject = draft.substringBefore("|").trim()
@@ -622,7 +709,8 @@ class Assistant(context: Context) {
             when (command) {
                 null -> answer(remember(reply), ai = true)
                 is Command.YouTube, is Command.OpenApp, is Command.Search, is Command.SendMessage, is Command.Alarm,
-                is Command.Reminder, is Command.Timer, is Command.Torch, is Command.Volume, is Command.Navigate -> execute(command)
+                is Command.Reminder, is Command.Timer, is Command.Torch, is Command.Volume, is Command.Navigate,
+                is Command.Food, is Command.Model3d, is Command.Steps -> execute(command)
                 else -> answer(order.removePrefix("CMD:").trim(), ai = true)
             }
         }
@@ -682,7 +770,11 @@ class Assistant(context: Context) {
     }
 
     /** Runs one AI request off the main thread. */
-    private fun think(work: (List<Account>) -> Result<String>, onText: (String) -> Unit) {
+    private fun think(
+        work: (List<Account>) -> Result<String>,
+        fallback: () -> String? = { null },
+        onText: (String) -> Unit
+    ) {
         val keys = accounts
         if (keys.isEmpty()) {
             answer(tr("এআই-এর জন্য সেটিংসে আপনার বিনামূল্যের এপিআই কী দিন।", "Add your free API key in Settings for AI answers."))
@@ -702,7 +794,8 @@ class Assistant(context: Context) {
                     onFailure = { error ->
                         val reason = if (error is IllegalStateException) error.message.orEmpty()
                         else tr("এআই-এর সাথে যোগাযোগ করা যায়নি। ইন্টারনেট দেখুন।", "Could not reach the AI. Check the internet.")
-                        answer(reason)
+                        val own = fallback()
+                        answer(if (own == null) reason else "$reason\n$own")
                     }
                 )
             }
