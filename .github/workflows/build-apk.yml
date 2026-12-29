@@ -82,6 +82,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_4
+          disable-animations: false
           script: gradle :app:connectedDebugAndroidTest --no-daemon || { adb logcat -d | grep -E "MOTASHOT|MOTATEST|AndroidRuntime|DEBUG   " | tail -200; exit 1; }
       - name: Test results and screens
         run: |
