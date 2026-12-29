@@ -562,18 +562,22 @@ private fun Keys(assistant: Assistant, voice: Boolean) {
     var key by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Account?>(null) }
+    var company by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var voiceId by rememberSaveable { mutableStateOf("") }
     val clean = key.filterNot { it.isWhitespace() }
     val accounts = if (voice) assistant.voiceAccounts else assistant.accounts
     val message = if (voice) assistant.voiceKeyMessage else assistant.keyMessage
-    fun save() = assistant.addKey(voice, name, key) {
+    fun save() = assistant.addKey(voice, name, key, company, url, model, voiceId) {
         name = ""
         key = ""
     }
 
     Text(
         if (voice) tr(
-            "ElevenLabs, Gemini বা OpenAI-এর কী দিন। MOTA-র উত্তরের লেখা ওই কোম্পানির কাছে যাবে। তাদের ফ্রি সীমা বা খরচ থাকতে পারে।",
-            "Add an ElevenLabs, Gemini or OpenAI key. MOTA's answers are sent to that company. It may have limits or charges."
+            "ভয়েস কোম্পানির কী দিন। তালিকায় না থাকলে \"অন্য\" (OpenAI-ধাঁচের সেবা) বেছে নিন। MOTA-র উত্তরের লেখা ওই কোম্পানির কাছে যাবে। খরচ থাকতে পারে।",
+            "Add a voice key. If the company is not listed, choose Other (OpenAI-style services). MOTA's answers are sent to that company. It may charge."
         ) else tr(
             "কী দিন, কাজ করলে সেভ হবে। উপরেরটা আগে ব্যবহার হবে। আপনার কথা ও ফাইল ওই কোম্পানির কাছে যায়।",
             "Add a key; it is saved if it works. The top one is used first. Your words and files go to that company."
@@ -589,6 +593,30 @@ private fun Keys(assistant: Assistant, voice: Boolean) {
         label = { Text(tr("এপিআই কী", "API key")) },
         visualTransformation = PasswordVisualTransformation()
     )
+    if (voice) {
+        val choices = listOf("" to tr("নিজে বুঝবে", "Detect")) + VoiceApi.companies.map { it to it } +
+            (VoiceApi.OTHER to tr("অন্য", "Other"))
+        choices.chunked(3).forEach { line ->
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                line.forEach { (value, label) -> Chip(label, company == value, Modifier.weight(1f)) { company = value } }
+                repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        if (company == VoiceApi.OTHER) {
+            OutlinedTextField(
+                value = url, onValueChange = { url = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("ঠিকানা (https://.../v1)", "Address (https://.../v1)")) }
+            )
+            OutlinedTextField(
+                value = model, onValueChange = { model = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("মডেলের নাম", "Model name")) }
+            )
+        }
+        OutlinedTextField(
+            value = voiceId, onValueChange = { voiceId = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text(tr("কণ্ঠের নাম বা আইডি (ইচ্ছা হলে)", "Voice name or ID (optional)")) }
+        )
+    }
     Button(
         enabled = clean.isNotEmpty() && !assistant.testing,
         onClick = { if (!voice && Ai.detect(clean) == null) searching = true else save() }
@@ -802,10 +830,10 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
                     Text(voiceMessage, fontSize = 13.sp, color = Soft)
 
                     Spacer(Modifier.height(14.dp))
-                    Text(tr("মোটা-র অফলাইন কণ্ঠ (বাংলা)", "MOTA's offline voice (Bengali)"), fontWeight = FontWeight.Bold)
+                    Text(tr("মোটা-র অফলাইন কণ্ঠ (বাংলা, মেয়ে)", "MOTA's offline voice (Bengali, female)"), fontWeight = FontWeight.Bold)
                     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip(tr("BF (মেয়ে)", "BF (female)"), pick == "BF", Modifier.weight(1f)) { pick = "BF" }
-                        Chip(tr("BM (ছেলে)", "BM (male)"), pick == "BM", Modifier.weight(1f)) { pick = "BM" }
+                        Chip("Shobdo", pick == OfflineVoice.SHOBDO, Modifier.weight(1f)) { pick = OfflineVoice.SHOBDO }
+                        Chip("Dhwani", pick == OfflineVoice.DHWANI, Modifier.weight(1f)) { pick = OfflineVoice.DHWANI }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -813,7 +841,7 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
                         Button(onClick = { assistant.saveVoice(pick) }) { Text(tr("সেভ", "Save")) }
                     }
                     Text(
-                        tr("এখন সেভ আছে: ", "Saved now: ") + assistant.ownVoice.ifEmpty { tr("মোবাইলের কণ্ঠ", "phone voice") },
+                        tr("এখন সেভ আছে: ", "Saved now: ") + assistant.ownVoice.replaceFirstChar { it.uppercase() }.ifEmpty { tr("মোবাইলের কণ্ঠ", "phone voice") },
                         fontSize = 13.sp, color = Accent
                     )
                     if (assistant.apiVoice) {

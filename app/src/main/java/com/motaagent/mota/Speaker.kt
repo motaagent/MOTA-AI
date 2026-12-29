@@ -79,7 +79,7 @@ class Speaker(
 
     private val offline = OfflineVoice(context)
 
-    fun retryOffline() = offline.retry()
+    fun retryOffline(name: String) = offline.retry(name)
 
     /** Speaks with an offline voice; false if the text is not Bengali. */
     fun speakOffline(text: String, name: String): Boolean {
@@ -87,7 +87,7 @@ class Speaker(
         stop()
         val mine = utterance
         offline.speak(
-            text.take(1500), if (name == "BM") 1 else 0,
+            text.take(1500), name,
             onStart = { if (mine == utterance) onSpeaking(true) },
             onDone = { if (mine == utterance) onSpeaking(false) },
             onFail = {

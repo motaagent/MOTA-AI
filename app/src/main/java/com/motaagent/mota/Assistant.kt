@@ -101,10 +101,10 @@ class Assistant(context: Context) {
         context,
         store,
         onReady = { label ->
-            status = if (store.ownVoice.isEmpty()) label else tr("কণ্ঠ: ", "Voice: ") + store.ownVoice
+            if (store.ownVoice.isEmpty()) status = label
             if (!introduced) {
                 introduced = true
-                say(greeting())
+                welcome()
             }
         },
         onProblem = { status = it },
@@ -136,7 +136,7 @@ class Assistant(context: Context) {
     /** Plays a sample without saving the choice. */
     fun tryVoice(name: String) {
         stopListening()
-        speaker.retryOffline()
+        speaker.retryOffline(name)
         val sample = "হ্যালো! আমি মোটা। তোমাকে কীভাবে সাহায্য করতে পারি?"
         if (name.isEmpty()) speaker.speakPhone(sample) else speaker.speakOffline(sample, name)
         mode = Mode.SPEAKING
@@ -151,6 +151,28 @@ class Assistant(context: Context) {
         nickname = name.trim()
         store.nickname = nickname
         CommandParser.nickname = nickname
+    }
+
+    /** After a while away, a greeting that picks up something MOTA remembers. */
+    private fun welcome() {
+        val away = System.currentTimeMillis() - store.lastSeen > 3 * 3600_000L && store.lastSeen > 0
+        val plain = greeting()
+        val keys = accounts
+        val memory = memories
+        if (!away || keys.isEmpty() || memory.isEmpty()) {
+            say(plain)
+            return
+        }
+        Thread {
+            val request = "I just opened the app after some hours. Greet me in one or two short sentences and ask " +
+                "about one thing you remember about me. No CMD, MAIL or MEMORY lines."
+            val reply = Ai.reply(keys, listOf(Message(true, request, ai = true)), memory).getOrNull()
+            main.post {
+                if (mode != Mode.IDLE) return@post
+                if (reply == null || reply.startsWith("CMD:") || reply.startsWith("MAIL:")) say(plain)
+                else answer(reply.lines().filterNot { it.startsWith("MEMORY:") }.joinToString(" "), ai = true)
+            }
+        }.start()
     }
 
     /** After a few hours away MOTA asks how the boss is. */
@@ -298,7 +320,11 @@ class Assistant(context: Context) {
     }
 
     /** Saves a key only after it has worked once. "voice" chooses the list it belongs to. */
-    fun addKey(voice: Boolean, name: String, key: String, onSaved: () -> Unit) {
+    fun addKey(
+        voice: Boolean, name: String, key: String,
+        company: String = "", url: String = "", model: String = "", voiceId: String = "",
+        onSaved: () -> Unit
+    ) {
         val clean = key.filterNot { it.isWhitespace() }
         if (clean.isEmpty() || testing) return
         if (keys(voice).any { it.key == clean }) {
@@ -308,7 +334,8 @@ class Assistant(context: Context) {
         testing = true
         tell(voice, tr("কী পরীক্ষা করছি...", "Testing the key..."))
         Thread {
-            val result = if (voice) VoiceApi.connect(name.trim(), clean) else Ai.connect(name.trim(), clean)
+            val result = if (voice) VoiceApi.connect(name.trim(), clean, company, url, model, voiceId)
+            else Ai.connect(name.trim(), clean)
             main.post {
                 testing = false
                 result.fold(
@@ -577,6 +604,14 @@ class Assistant(context: Context) {
         val history = messages
         val memory = memories
         think({ keys -> Ai.reply(keys, history, memory, files) }) { reply ->
+            if (reply.trim().startsWith("MAIL:")) {
+                val draft = reply.trim().removePrefix("MAIL:")
+                val subject = draft.substringBefore("|").trim()
+                val body = draft.substringAfter("|", "").trim()
+                openNow("Email", say4("বস, মেইল লিখে দিলাম। দেখে সেন্ড চাপুন।", "Boss, the email is ready. Check it and press send.",
+                    "बॉस, मेल तैयार है। देखकर भेज दीजिए।", "باس، میل تیار ہے۔ دیکھ کر بھیج دیں۔")) { actions.mail(subject, body) }
+                return@think
+            }
             val order = reply.trim().lines().first().trim()
             val command = if (files.isEmpty() && order.startsWith("CMD:")) CommandParser.parse(order.removePrefix("CMD:")) else null
             when (command) {

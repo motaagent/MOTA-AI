@@ -12,9 +12,11 @@ android {
         applicationId = "com.motaagent.mota"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1"
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        versionCode = 22
+        versionName = "3.0"
+        // The emulator in the automatic test is x86_64; phones get the two ARM builds.
+        ndk { abiFilters += if (System.getenv("MOTA_EMULATOR") != null) listOf("x86_64") else listOf("armeabi-v7a", "arm64-v8a") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { cmake { targets += "motaspeak" } }
     }
 
@@ -54,4 +56,6 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

@@ -116,6 +116,11 @@ class DeviceActions(private val context: Context) {
         return start(intent)
     }
 
+    /** Opens an email draft; the user chooses the address and presses send. */
+    fun mail(subject: String, body: String) = start(
+        Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body)))
+    )
+
     fun youtube(query: String) = start(
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)))
     )

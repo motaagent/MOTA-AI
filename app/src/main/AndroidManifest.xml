@@ -35,7 +35,7 @@
         android:allowBackup="false"
         android:label="MOTA"
         android:icon="@drawable/ic_launcher"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Mota">
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.motaagent.mota.files"

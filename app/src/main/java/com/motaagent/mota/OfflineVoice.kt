@@ -15,58 +15,118 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-/** eSpeak NG, through src/main/cpp/motaspeak.c. */
+/** eSpeak NG, through src/main/cpp/motaspeak.c. Only the Dhwani voice uses it. */
 object Espeak {
     external fun init(dataPath: ByteArray): Boolean
     external fun phonemes(text: ByteArray, voice: ByteArray): ByteArray
 }
 
-/** MOTA's own Bengali voices (Tiny-Swara), made entirely on the phone. */
-class OfflineVoice(private val context: Context) {
-    private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
-    private var session: OrtSession? = null
-    private var frontend: BanglaFrontend? = null
+/** One offline voice model. Used from one background thread. */
+private interface Engine {
+    val rate: Int
+    fun load(step: (String) -> Unit)
+    /** One function per sentence, each making its sound. */
+    fun sentences(text: String): List<() -> FloatArray>
+    fun close()
+}
 
-    // Says which step was running, so that a crash in native code is noticed next time
-    // and does not repeat on every start. A new app version tries again.
-    private val crashNote = File(context.noBackupFilesDir, "voice-step-21")
+private fun session(context: Context, asset: String): OrtSession {
+    val model = context.assets.open(asset).use { it.readBytes() }
+    return OrtSession.SessionOptions().use { options ->
+        options.setIntraOpNumThreads(2)
+        // 32-bit ARM can crash on the optimised form of a small (int8) model.
+        if (!Process.is64Bit()) options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+        OrtEnvironment.getEnvironment().createSession(model, options)
+    }
+}
 
-    /** Lets the user try again after a crash. */
-    fun retry() {
-        crashNote.delete()
+/** Runs the model and returns its first output, the sound. */
+private fun OrtSession.sound(inputs: Map<String, OnnxTensor>): FloatArray = try {
+    run(inputs).use { result ->
+        val buffer = (result.get(0) as OnnxTensor).floatBuffer
+        FloatArray(buffer.remaining()).also { buffer.get(it) }
+    }
+} finally {
+    inputs.values.forEach { it.close() }
+}
+
+private fun tensor(values: LongArray) = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), values)
+private fun tensor(values: FloatArray) = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), values)
+private fun row(values: LongArray) = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), arrayOf(values))
+
+/** Shobdo Voice (Apache-2.0), the Bangladeshi female speaker. */
+private class ShobdoEngine(private val context: Context) : Engine {
+    override val rate = 24000
+    private val text = ShobdoText(context)
+    private var model: OrtSession? = null
+
+    override fun load(step: (String) -> Unit) {
+        step("pronunciation")
+        text.parts("হ্যাঁ")
+        step("model")
+        model = session(context, "shobdo/voice.onnx")
     }
 
-    @Volatile private var generation = 0
-    @Volatile var speaking = false
-        private set
+    override fun sentences(text: String) = this.text.parts(text).map { part ->
+        {
+            model!!.sound(
+                mapOf(
+                    "tokens" to row(part.ids),
+                    "weight" to row(part.weights),
+                    "voice" to tensor(longArrayOf(2)), // bd_female
+                    "speed" to tensor(floatArrayOf(1f)),
+                    "pitch_shift" to tensor(floatArrayOf(0f)),
+                    "pitch_range" to tensor(floatArrayOf(1f))
+                )
+            )
+        }
+    }
 
-    /** Loads on first use, so the app starts fast and no memory is used until needed. */
-    private fun load() {
-        if (session != null) return
-        crashNote.writeText("1-library")
+    override fun close() {
+        model?.close()
+        text.close()
+    }
+}
+
+/** The Piper voice bn_BD-google-medium, the one the Dhwani project uses for Bengali. */
+private class PiperEngine(private val context: Context) : Engine {
+    override var rate = 22050
+        private set
+    private var model: OrtSession? = null
+    private var map: Map<String, List<Long>> = emptyMap()
+    private var espeakVoice = "bn"
+    private var speakers = 1
+    private var scales = floatArrayOf(0.667f, 1f, 0.8f)
+
+    override fun load(step: (String) -> Unit) {
+        step("library")
         System.loadLibrary("motaspeak")
-        val folder = File(context.filesDir, "swara1")
+        val folder = File(context.filesDir, "piper1")
         val done = File(folder, "ready")
         if (!done.exists()) {
-            copy("swara/espeak-ng-data", File(folder, "espeak-ng-data"))
+            copy("espeak-ng-data", File(folder, "espeak-ng-data"))
             done.createNewFile()
         }
-        crashNote.writeText("2-espeak")
+        step("espeak")
         check(Espeak.init(folder.path.toByteArray())) { "eSpeak could not start" }
-        val json = JSONObject(context.assets.open("swara/lexicon.json").bufferedReader().use { it.readText() })
-        val lexicon = json.keys().asSequence().associateWith { json.getString(it) }
-        frontend = BanglaFrontend(lexicon) { text, voice ->
-            String(Espeak.phonemes(text.toByteArray(), voice.toByteArray()))
+        val config = JSONObject(context.assets.open("piper/voice.json").bufferedReader().use { it.readText() })
+        rate = config.getJSONObject("audio").getInt("sample_rate")
+        espeakVoice = config.getJSONObject("espeak").getString("voice")
+        speakers = config.optInt("num_speakers", 1)
+        config.optJSONObject("inference")?.let {
+            scales = floatArrayOf(
+                it.optDouble("noise_scale", 0.667).toFloat(),
+                it.optDouble("length_scale", 1.0).toFloat(),
+                it.optDouble("noise_w", 0.8).toFloat()
+            )
         }
-        crashNote.writeText("3-model")
-        val model = context.assets.open("swara/model.onnx").use { it.readBytes() }
-        val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(2)
-            // 32-bit ARM can crash on the optimised form of a small (int8) model.
-            if (!Process.is64Bit()) setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+        val ids = config.getJSONObject("phoneme_id_map")
+        map = ids.keys().asSequence().associateWith { key ->
+            val list = ids.getJSONArray(key)
+            List(list.length()) { list.getLong(it) }
         }
-        session = OrtEnvironment.getEnvironment().createSession(model, options)
+        step("model")
+        model = session(context, "piper/voice.onnx")
     }
 
     private fun copy(asset: String, target: File) {
@@ -79,70 +139,118 @@ class OfflineVoice(private val context: Context) {
         }
     }
 
-    /** 16-bit, 24 kHz, mono sound for one sentence. */
-    private fun make(sentence: String, voice: Int): ShortArray? {
-        val tokens = frontend!!.tokens(sentence) ?: return null
-        val env = OrtEnvironment.getEnvironment()
-        val inputs = mapOf(
-            "tokens" to OnnxTensor.createTensor(env, arrayOf(tokens.ids)),
-            "stress" to OnnxTensor.createTensor(env, arrayOf(tokens.stress)),
-            "voice" to OnnxTensor.createTensor(env, longArrayOf(voice.toLong())),
-            "speed" to OnnxTensor.createTensor(env, floatArrayOf(1f)),
-            "pitch_shift" to OnnxTensor.createTensor(env, floatArrayOf(0f)),
-            "pitch_range" to OnnxTensor.createTensor(env, floatArrayOf(1f))
-        )
-        try {
-            session!!.run(inputs).use { result ->
-                val buffer = (result.get("audio").get() as OnnxTensor).floatBuffer
-                val samples = FloatArray(buffer.remaining()).also { buffer.get(it) }
-                var peak = 0f
-                samples.forEach { peak = maxOf(peak, abs(it)) }
-                val gain = if (peak > 0) 0.9f * 32767 / peak else 0f
-                return ShortArray(samples.size) { (samples[it] * gain).toInt().toShort() }
+    override fun sentences(text: String) = PiperText.sentences(text).mapNotNull { sentence ->
+        val phonemes = PiperText.phonemes(sentence) {
+            String(Espeak.phonemes(it.toByteArray(), espeakVoice.toByteArray()))
+        }
+        PiperText.ids(phonemes, map)?.let { ids ->
+            {
+                val inputs = mutableMapOf(
+                    "input" to row(ids),
+                    "input_lengths" to tensor(longArrayOf(ids.size.toLong())),
+                    "scales" to tensor(scales)
+                )
+                if (speakers > 1) inputs["sid"] = tensor(longArrayOf(0))
+                model!!.sound(inputs)
             }
-        } finally {
-            inputs.values.forEach { it.close() }
         }
     }
 
-    /** voice 0 is BF, 1 is BM. The callbacks run on the main thread. */
-    fun speak(text: String, voice: Int, onStart: () -> Unit, onDone: () -> Unit, onFail: (String) -> Unit) {
+    override fun close() {
+        model?.close()
+    }
+}
+
+/** MOTA's offline voices, made entirely on the phone. */
+class OfflineVoice(private val context: Context) {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private var engine: Engine? = null
+    private var engineName = ""
+
+    @Volatile private var generation = 0
+    @Volatile var speaking = false
+        private set
+
+    // Says which step was running, so that a crash in native code is noticed next time
+    // and does not repeat on every start. A new app version tries again.
+    private fun crashNote(name: String) = File(context.noBackupFilesDir, "voice-step-22-$name")
+
+    /** Lets the user try again after a crash. */
+    fun retry(name: String) {
+        crashNote(name).delete()
+    }
+
+    /** Loads on first use. Only one model stays in memory, for small phones. */
+    private fun engine(name: String): Engine {
+        engine?.let { if (engineName == name) return it }
+        engine?.close()
+        engine = null
+        val note = crashNote(name)
+        val fresh = if (name == DHWANI) PiperEngine(context) else ShobdoEngine(context)
+        try {
+            fresh.load { note.writeText(it) }
+        } catch (error: Throwable) {
+            fresh.close()
+            note.delete() // An ordinary error, not a crash.
+            throw error
+        }
+        engine = fresh
+        engineName = name
+        return fresh
+    }
+
+    /** Makes the sound for a whole text without playing it; used by the device test. */
+    fun render(text: String, name: String): Pair<FloatArray, Int> {
+        val voice = engine(name)
+        val parts = voice.sentences(text).map { it() }
+        crashNote(name).delete()
+        val all = FloatArray(parts.sumOf { it.size })
+        var at = 0
+        parts.forEach {
+            it.copyInto(all, at)
+            at += it.size
+        }
+        return all to voice.rate
+    }
+
+    /** The callbacks run on the main thread. */
+    fun speak(text: String, name: String, onStart: () -> Unit, onDone: () -> Unit, onFail: (String) -> Unit) {
         val mine = ++generation
         speaking = true
         worker.execute {
+            if (mine != generation) return@execute
+            val note = crashNote(name)
             var track: AudioTrack? = null
             var written = 0
-            if (mine != generation) return@execute
-            if (crashNote.exists()) {
-                speaking = false
-                val step = crashNote.readText()
-                main.post {
-                    if (mine == generation) {
-                        onFail(tr("আগের বার অ্যাপ বন্ধ হয়ে গিয়েছিল, ধাপ: ", "the app closed last time, at step: ") + step)
-                    }
-                }
-                return@execute
-            }
             val result = runCatching {
-                load()
-                for (sentence in BanglaFrontend.sentences(text)) {
-                    if (mine != generation) break
-                    if (crashNote.exists()) crashNote.writeText("4-sound")
-                    val sound = make(sentence, voice)
-                    crashNote.delete()
-                    if (sound == null) continue
-                    val player = track ?: player().also {
-                        track = it
-                        it.play()
-                        main.post { if (mine == generation) onStart() }
+                check(!note.exists()) {
+                    tr("আগের বার অ্যাপ বন্ধ হয়ে গিয়েছিল, ধাপ: ", "the app closed last time, at step: ") + note.readText()
+                }
+                try {
+                    val voice = engine(name)
+                    for (make in voice.sentences(text)) {
+                        if (mine != generation) break
+                        // Only the first sound after loading is watched.
+                        if (note.exists()) note.writeText("sound")
+                        val sound = pcm(make())
+                        note.delete()
+                        val player = track ?: player(voice.rate).also {
+                            track = it
+                            it.play()
+                            main.post { if (mine == generation) onStart() }
+                        }
+                        var at = 0
+                        while (at < sound.size && mine == generation) {
+                            val count = player.write(sound, at, minOf(2400, sound.size - at))
+                            check(count > 0) { "audio output failed" }
+                            at += count
+                            written += count
+                        }
                     }
-                    var at = 0
-                    while (at < sound.size && mine == generation) {
-                        val count = player.write(sound, at, minOf(2400, sound.size - at))
-                        check(count > 0) { "audio output failed" }
-                        at += count
-                        written += count
-                    }
+                } finally {
+                    // Reaching here means nothing crashed.
+                    note.delete()
                 }
                 // Wait for the end of the sound.
                 var waited = 0
@@ -151,8 +259,6 @@ class OfflineVoice(private val context: Context) {
                     waited++
                 }
             }
-            // Reaching here means nothing crashed.
-            crashNote.delete()
             runCatching {
                 track?.pause()
                 track?.flush()
@@ -167,13 +273,21 @@ class OfflineVoice(private val context: Context) {
         }
     }
 
-    private fun player() = AudioTrack.Builder()
+    /** 16-bit sound at an even loudness. */
+    private fun pcm(samples: FloatArray): ShortArray {
+        var peak = 0f
+        samples.forEach { peak = maxOf(peak, abs(it)) }
+        val gain = if (peak > 0) 0.9f * 32767 / peak else 0f
+        return ShortArray(samples.size) { (samples[it] * gain).toInt().toShort() }
+    }
+
+    private fun player(rate: Int) = AudioTrack.Builder()
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         )
         .setAudioFormat(
-            AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(24000)
+            AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
         )
         .setBufferSizeInBytes(9600)
@@ -182,5 +296,10 @@ class OfflineVoice(private val context: Context) {
     fun stop() {
         generation++
         speaking = false
+    }
+
+    companion object {
+        const val SHOBDO = "shobdo"
+        const val DHWANI = "dhwani"
     }
 }
