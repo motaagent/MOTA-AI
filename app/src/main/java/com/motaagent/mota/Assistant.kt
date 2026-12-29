@@ -295,6 +295,7 @@ class Assistant(context: Context) {
     }
 
     private fun stopListening() {
+        dropEarly()
         main.removeCallbacks(listenTask)
         listener.cancel()
         if (mode == Mode.LISTENING) mode = Mode.IDLE
@@ -442,7 +443,39 @@ class Assistant(context: Context) {
         attachments = emptyList()
     }
 
-    private fun scheduleListen(delay: Long = 500) {
+    private var early: Runnable? = null
+
+    private fun dropEarly() {
+        early?.let { main.removeCallbacks(it) }
+        early = null
+    }
+
+    /**
+     * A short order with nothing more to follow, like "torch on", is done as soon as the words
+     * stay the same for a moment, without waiting for the recogniser to finish.
+     */
+    private fun actEarly(heard: String) {
+        dropEarly()
+        if (pending != null || asleep) return
+        val afterWake = CommandParser.afterWakeWord(heard)
+        if (wakeWord && afterWake == null && SystemClock.elapsedRealtime() >= awakeUntil) return
+        val instant = when (val command = CommandParser.parse(afterWake ?: heard)) {
+            is Command.Torch, is Command.Volume, Command.Time, Command.Date -> true
+            is Command.Screen -> command.action == ScreenAction.UP || command.action == ScreenAction.DOWN || command.action == ScreenAction.BACK
+            is Command.OpenApp -> !store.askBeforeOpen && actions.findApp(command.name) != null
+            else -> false
+        }
+        if (!instant) return
+        early = Runnable {
+            early = null
+            if (mode != Mode.LISTENING) return@Runnable
+            listener.cancel()
+            mode = Mode.IDLE
+            understand(listOf(heard))
+        }.also { main.postDelayed(it, 600) }
+    }
+
+    private fun scheduleListen(delay: Long = 150) {
         main.removeCallbacks(listenTask)
         if (handsFree && (visible || background)) main.postDelayed(listenTask, delay)
     }
@@ -465,13 +498,18 @@ class Assistant(context: Context) {
                 else tr("🟢 এখন বলুন", "🟢 Speak now")
             },
             onLevel = { level = it },
-            onPartial = { status = tr("শুনছি: ", "Hearing: ") + it },
+            onPartial = {
+                status = tr("শুনছি: ", "Hearing: ") + it
+                actEarly(it)
+            },
             onText = { heard ->
+                dropEarly()
                 failures = 0
                 mode = Mode.IDLE
                 understand(heard)
             },
             onError = { error ->
+                dropEarly()
                 mode = Mode.IDLE
                 if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     note = tr("মাইক সমস্যা, কোড $error", "Mic problem, code $error")

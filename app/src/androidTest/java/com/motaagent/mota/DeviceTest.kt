@@ -35,6 +35,13 @@ class DeviceTest {
             Log.i("MOTATEST", "$name seconds=$seconds peak=$peak took=${System.currentTimeMillis() - began}ms")
             assertTrue("$name was too short", seconds > 2f && seconds < 30f)
             assertTrue("$name was silent", peak > 0.01f)
+            // How long until the first words of a new answer can be heard.
+            val answer = "জি বস, এখনই দেখছি, একটু অপেক্ষা করুন। আর কিছু লাগবে?"
+            for (part in listOf(answer, Chunks.split(answer).first())) {
+                val start = System.currentTimeMillis()
+                voice.render(part, name)
+                Log.i("MOTATEST", "$name made ${part.length} letters in ${System.currentTimeMillis() - start}ms")
+            }
         }
     }
 
