@@ -19,7 +19,7 @@ object Gemini {
             "when you do not know or may be out of date. Answer in one to three sentences unless asked for more. " +
             "If the user asks you to do something on the phone, reply with only one line starting with CMD: " +
             "followed by a short Bengali command, such as CMD: ইউটিউবে হাবিবের গান সার্চ দাও, CMD: ক্যালকুলেটর খোলো, " +
-            "CMD: সকাল 7 টায় অ্যালার্ম দাও, CMD: বিরিয়ানি অর্ডার করো, CMD: থ্রিডি গাড়ি বানাও, or CMD: হোয়াটসঅ্যাপে লিখো আমি আসছি. " +
+            "CMD: সকাল 7 টায় অ্যালার্ম দাও, CMD: বিরিয়ানি অর্ডার করো, CMD: থ্রিডি গাড়ি বানাও, CMD: রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি, CMD: নিচে স্ক্রল করো, or CMD: হোয়াটসঅ্যাপে লিখো আমি আসছি. " +
             "If the user asks you to write and send an email, reply with only one line: MAIL: subject | full body. " +
             "The app opens the draft and the user presses send. Never claim to have done something yourself. " +
             "Keep answers short and easy to speak aloud, without markdown. When asked to write something, write the " +

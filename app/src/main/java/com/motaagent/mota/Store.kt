@@ -112,7 +112,7 @@ class Store(context: Context) {
 
     var memories: List<String>
         get() = readList("memories")
-        set(value) = writeList("memories", value.takeLast(30))
+        set(value) = writeList("memories", value.takeLast(500))
 
     var tasks: List<String>
         get() = readList("tasks")

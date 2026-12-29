@@ -12,8 +12,8 @@ android {
         applicationId = "com.motaagent.mota"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "3.1"
+        versionCode = 24
+        versionName = "4.0"
         // The emulator in the automatic test is x86_64; phones get the two ARM builds.
         ndk { abiFilters += if (System.getenv("MOTA_EMULATOR") != null) listOf("x86_64") else listOf("armeabi-v7a", "arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -10,7 +10,11 @@ sealed class Command {
     object Identity : Command()
     data class YouTube(val query: String, val play: Boolean = false) : Command()
     data class SendMessage(val text: String, val whatsApp: Boolean) : Command()
-    data class Search(val query: String) : Command()
+    data class Search(val query: String, val web: Boolean = false) : Command()
+    data class MessageTo(val name: String, val text: String, val whatsApp: Boolean) : Command()
+    data class CallName(val name: String) : Command()
+    data class Recall(val query: String) : Command()
+    data class Screen(val action: ScreenAction, val text: String = "") : Command()
     data class OpenApp(val name: String) : Command()
     data class Alarm(val hour: Int, val minute: Int) : Command()
     data class Timer(val seconds: Int) : Command()
@@ -38,6 +42,8 @@ sealed class Command {
     object GoodMorning : Command()
     object GoodNight : Command()
 }
+
+enum class ScreenAction { READ, LOOK, DOWN, UP, BACK, RECENTS, NOTIFICATIONS, TAP, TYPE, FIRST_VIDEO }
 
 /** Turns what the user said (Bengali or English) into a command. Pure Kotlin, unit tested. */
 object CommandParser {
@@ -104,6 +110,9 @@ object CommandParser {
         if (t.hasAny(words("ক্যামেরা দিয়ে দেখ", "ক্যামেরায় দেখ", "সামনে কি আছে দেখ", "সামনে কী আছে দেখ", "look through camera", "camera diye dekho"))) {
             return Command.Camera
         }
+        parseScreen(t)?.let { return it }
+        parsePerson(t)?.let { return it }
+        parseRecall(t)?.let { return it }
         parseNotes(t)?.let { return it }
         parseMessage(t)?.let { return it }
         parseTorch(t, tokens)?.let { return it }
@@ -364,7 +373,9 @@ object CommandParser {
             t.hasAny(words("সার্চ কর", "সার্চ দাও", "গুগলে", "ইন্টারনেটে খ"))
         if (!asks) return null
         val query = t.without(searchFiller + words("গুগলে", "গুগল", "google", "ইন্টারনেটে", "internet"))
-        return if (query.isEmpty()) null else Command.Search(query)
+        val web = t.hasAny(words("গুগল", "google", "ব্রাউজার", "browser", "ইন্টারনেট"))
+        val clean = query.without(words("ব্রাউজারে", "ব্রাউজার", "browser"))
+        return if (clean.isEmpty()) null else Command.Search(clean, web)
     }
 
     private val gptNames = words(
@@ -445,6 +456,70 @@ object CommandParser {
         return Command.Food(item)
     }
 
+    private fun parseScreen(t: String): Command? {
+        fun oneOf(vararg list: String) = t in words(*list)
+        fun screen(action: ScreenAction, text: String = "") = Command.Screen(action, text)
+        return when {
+            oneOf("স্ক্রিনে কী আছে", "স্ক্রিনে কি আছে", "স্ক্রিন পড়ো", "স্ক্রিন পড়ে শোনাও", "স্ক্রিনটা পড়ো", "read screen", "read the screen") -> screen(ScreenAction.READ)
+            oneOf("স্ক্রিন দেখো", "স্ক্রিন টা দেখো", "স্ক্রিনটা দেখো", "স্ক্রিন দেখে বলো", "স্ক্রিন দেখে বুঝাও", "স্ক্রিন দেখে বোঝাও", "স্ক্রিনে কী দেখছ", "স্ক্রিনে কি দেখছো", "look at the screen", "screen dekho") -> screen(ScreenAction.LOOK)
+            oneOf("নিচে স্ক্রল করো", "স্ক্রল করো", "নিচে যাও", "নিচে নামাও", "scroll down", "niche jao") -> screen(ScreenAction.DOWN)
+            oneOf("উপরে স্ক্রল করো", "উপরে যাও", "উপরে ওঠাও", "scroll up", "upore jao") -> screen(ScreenAction.UP)
+            oneOf("পেছনে যাও", "পিছনে যাও", "ব্যাক করো", "ব্যাক যাও", "go back", "back koro") -> screen(ScreenAction.BACK)
+            oneOf("রিসেন্ট অ্যাপ দেখাও", "চালু অ্যাপগুলো দেখাও", "recent apps") -> screen(ScreenAction.RECENTS)
+            oneOf("নোটিফিকেশন দেখাও", "নোটিফিকেশন খোলো", "show notifications") -> screen(ScreenAction.NOTIFICATIONS)
+            oneOf("প্রথম ভিডিও চালাও", "প্রথম ভিডিওটা চালাও", "প্রথম ভিডিওটা দেখাও", "play the first video") -> screen(ScreenAction.FIRST_VIDEO)
+            else -> {
+                val ending = listOf(" বাটনে চাপ দাও", " বাটনে ক্লিক করো", " এ চাপ দাও", " এ ক্লিক করো", " তে চাপ দাও", " তে ক্লিক করো", " চাপ দাও", " ক্লিক করো")
+                    .map { " " + normalize(it) }.firstOrNull { t.endsWith(it) }
+                val english = listOf("click on ", "tap on ", "click ", "tap ").firstOrNull { t.startsWith(it) }
+                val typing = words("এখানে লেখো", "এখানে লিখো", "টাইপ করো", "type ").firstOrNull { t.startsWith("$it ") }
+                when {
+                    ending != null -> screen(ScreenAction.TAP, t.removeSuffix(ending).trim())
+                    english != null -> screen(ScreenAction.TAP, t.removePrefix(english).trim())
+                    typing != null -> screen(ScreenAction.TYPE, t.removePrefix(typing).trim())
+                    else -> null
+                }
+            }
+        }
+    }
+
+    private val messageVerbs = words(
+        "হোয়াটসঅ্যাপ মেসেজ পাঠাও", "মেসেজ করে দাও", "মেসেজ করে দিবা", "মেসেজ করো", "মেসেজ দাও", "মেসেজ পাঠাও", "মেসেজ লিখো",
+        "এসএমএস করে দাও", "এসএমএস করো", "এসএমএস দাও", "এসএমএস পাঠাও", "লিখে পাঠাও", "লিখে দাও", "লিখো", "লেখো", "পাঠাও"
+    )
+    private val whatsAppWords = words("হোয়াটসঅ্যাপে", "হোয়াটসঅ্যাপ", "ওয়াটসঅ্যাপে", "whatsapp")
+
+    /** "রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি" or "রহিমকে কল করো". */
+    private fun parsePerson(t: String): Command? {
+        val tokens = t.split(" ")
+        val whatsApp = tokens.any { it in whatsAppWords }
+        val rest = tokens.filterNot { it in whatsAppWords || it == normalize("ঢুকে") || it == normalize("গিয়ে") }
+        val to = rest.indexOfFirst { it.length > 2 && it.endsWith(normalize("কে")) && it != normalize("থেকে") }
+        val alone = if (to < 0) rest.indexOf(normalize("কে")) else -1
+        val at = if (to >= 0) to else alone
+        if (at < 0 || at > 3) return null
+        val name = (rest.take(at) + if (to >= 0) listOf(rest[to].dropLast(normalize("কে").length)) else emptyList()).joinToString(" ")
+        if (name.isBlank() || name in words("আমা", "তোমা", "আপনা", "তা", "ওকে", "কা")) return null
+        val after = rest.drop(at + 1).joinToString(" ")
+        if (after in words("কল করো", "কল দাও", "ফোন করো", "ফোন দাও", "কল কর", "ফোন দে")) return Command.CallName(name)
+        val mentions = whatsApp || t.hasAny(words("মেসেজ", "এসএমএস", "লিখে"))
+        if (!mentions) return null
+        val first = messageVerbs.firstOrNull { after.startsWith("$it ") }
+        val last = messageVerbs.firstOrNull { after.endsWith(" $it") }
+        val body = when {
+            first != null -> after.removePrefix(first)
+            last != null -> after.removeSuffix(last)
+            else -> return null
+        }.trim().removePrefix(normalize("যে") + " ").trim()
+        return if (body.isEmpty()) null else Command.MessageTo(name, body, whatsApp)
+    }
+
+    private fun parseRecall(t: String): Command? {
+        val asks = t.hasAny(words("বলেছিলাম", "বলছিলাম", "what did i say", "আগে কী কথা", "আগে কি কথা")) ||
+            (t.hasAny(words("মনে আছে")) && t.hasAny(words("আগে", "গতকাল", "গত ")))
+        return if (asks) Command.Recall(t) else null
+    }
+
     private val politeWords = words("তো", "একটু", "প্লিজ", "আমার", "দয়া করে", "please", "ektu", "amar", "to")
 
     private val openPhrases = words(
@@ -458,6 +533,12 @@ object CommandParser {
 
     private fun parseOpenApp(t: String): Command? {
         val clean = t.without(politeWords)
+        // "ফেসবুকে ঢুকো": the app name carries the ending "ে".
+        val into = words("ঢুকে পড়ো", "ঢুকো", "ঢোকো").firstOrNull { clean.endsWith(" $it") }
+        if (into != null) {
+            val name = clean.removeSuffix(into).trim().removeSuffix(" " + normalize("ভিতরে")).removeSuffix(normalize("ে"))
+            return if (name.isEmpty()) null else Command.OpenApp(name)
+        }
         val name = listOf("open ", "launch ", words("ওপেন করো")[0] + " ")
             .firstOrNull { clean.startsWith(it) }?.let { clean.removePrefix(it) }
             ?: openPhrases.firstOrNull { clean.endsWith(" $it") }?.let { clean.removeSuffix(it) }

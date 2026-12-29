@@ -27,6 +27,8 @@ interface Host {
     fun allowPhotos()
     fun voiceSettings()
     fun takePhoto()
+    fun allowControl()
+    fun allowContacts()
 }
 
 class MainActivity : ComponentActivity(), Host {
@@ -136,6 +138,13 @@ class MainActivity : ComponentActivity(), Host {
                 else Manifest.permission.READ_EXTERNAL_STORAGE
             )
         )
+    }
+
+    override fun allowControl() = openPage(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    override fun allowContacts() {
+        afterPermission = null
+        permissions.launch(arrayOf(Manifest.permission.READ_CONTACTS))
     }
 
     override fun voiceSettings() = openPage(Intent("com.android.settings.TTS_SETTINGS"))

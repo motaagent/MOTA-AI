@@ -62,5 +62,14 @@ object Attachments {
         )?.use { if (it.moveToFirst()) ContentUris.withAppendedId(images, it.getLong(0)) else null }
     }.getOrNull()
 
+    /** A screen picture, shrunk for the AI. */
+    fun fromBitmap(picture: Bitmap): Attachment {
+        val scale = minOf(1f, 1280f / maxOf(picture.width, picture.height))
+        val small = Bitmap.createScaledBitmap(picture, (picture.width * scale).toInt(), (picture.height * scale).toInt(), true)
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 75, out)
+        return Attachment("screen.jpg", "image/jpeg", encode(out.toByteArray()))
+    }
+
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 }

@@ -88,6 +88,15 @@ class DeviceActions(private val context: Context) {
 
     fun open(intent: Intent) = start(intent)
 
+    fun openPackage(name: String) = context.packageManager.getLaunchIntentForPackage(name)?.let { start(it) } == true
+
+    /** Opens the chat with this person and the words already typed. */
+    fun messageTo(number: String, text: String, whatsApp: Boolean): Boolean = start(
+        if (whatsApp) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + Contacts.international(number) + "?text=" + Uri.encode(text)))
+            .setPackage("com.whatsapp")
+        else Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", text)
+    )
+
     fun copy(text: String) {
         context.getSystemService(android.content.ClipboardManager::class.java)
             .setPrimaryClip(android.content.ClipData.newPlainText("MOTA", text))

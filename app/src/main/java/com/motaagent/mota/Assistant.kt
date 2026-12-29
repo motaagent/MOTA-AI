@@ -87,6 +87,15 @@ class Assistant(context: Context) {
     var model by mutableStateOf<Model?>(null)
         private set
     private val mind = OfflineMind()
+    private val archive = Archive(java.io.File(context.filesDir, "archive.jsonl"))
+    /** The app MOTA opened last, used when its own screen is in front. */
+    private var lastApp: String? = null
+    private var lastAppAt = 0L
+
+    init {
+        // Talk from before the long memory existed is carried into it once.
+        if (archive.all().isEmpty()) store.loadHistory().forEach(archive::add)
+    }
 
     /** How loud the microphone hears the user, 0 to 1. */
     var level by mutableStateOf(0f)
@@ -405,6 +414,7 @@ class Assistant(context: Context) {
         requestId++
         messages = emptyList()
         store.saveHistory(messages)
+        archive.clear()
         if (mode == Mode.THINKING) mode = Mode.IDLE
     }
 
@@ -533,6 +543,172 @@ class Assistant(context: Context) {
         execute(command)
     }
 
+    private fun used(packageName: String?) {
+        lastApp = packageName
+        lastAppAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun day(time: Long) = SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag(talk.code)).format(Date(time))
+
+    private fun recall(query: String) {
+        val found = ArchiveSearch.find(archive.all().dropLast(1), query, System.currentTimeMillis())
+        if (found.isEmpty()) answer(tr("বস, এ নিয়ে আগের কোনো কথা খুঁজে পেলাম না।", "Boss, I found nothing earlier about that."))
+        else answer(tr("বস, আপনি বলেছিলেন: ", "Boss, you said: ") + found.joinToString("\n") { day(it.time) + " — " + it.text })
+    }
+
+    /** Searches inside the app the user is in; in no app, the web. */
+    private fun search(command: Command.Search) {
+        val own = app.packageName
+        val access = MotaAccess.instance
+        val front = access?.front()?.takeIf { it != own && !it.contains("launcher") && it != "com.android.systemui" }
+        val recent = lastApp?.takeIf { SystemClock.elapsedRealtime() - lastAppAt < 10 * 60_000 }
+        val target = front ?: recent.takeIf { visible || access == null }
+        when {
+            command.web || target == null || target.contains("chrome") || target.contains("browser") ->
+                openNow(tr("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
+            target.contains("youtube") -> openNow(tr("ইউটিউব সার্চ", "YouTube search")) { actions.youtube(command.query) }
+            Safety.moneyApp(target) -> answer(tr("বস, টাকার অ্যাপে আমি হাত দিই না।", "Boss, I do not touch money apps."))
+            access == null -> needControl()
+            else -> {
+                if (front == null) actions.openPackage(target)
+                main.postDelayed({
+                    access.search(command.query) { ok ->
+                        if (ok) answer(tr("সার্চ দিলাম, বস।", "Searched, boss."))
+                        else answer(tr("বস, এই অ্যাপে সার্চের ঘর পেলাম না।", "Boss, I found no search box in this app."))
+                    }
+                }, if (front == null) 2500L else 100L)
+            }
+        }
+    }
+
+    private fun needControl() = answer(
+        tr("বস, আগে সেটিংস থেকে \"স্ক্রিন নিয়ন্ত্রণ\" চালু করুন।", "Boss, first turn on Screen control in Settings.")
+    )
+
+    private fun screen(command: Command.Screen) {
+        val access = MotaAccess.instance ?: return needControl()
+        val here = access.front()
+        // When MOTA itself is in front, go to the app it opened last.
+        val wait = if (here == app.packageName) {
+            val back = lastApp
+            if (back == null || !actions.openPackage(back)) {
+                answer(tr("বস, ব্যাকগ্রাউন্ডে চালু করে অন্য অ্যাপে গিয়ে বলুন।", "Boss, run me in the background and say this inside the other app."))
+                return
+            }
+            1800L
+        } else 100L
+        main.postDelayed({ act(access, command) }, wait)
+    }
+
+    private fun act(access: MotaAccess, command: Command.Screen) {
+        val money = Safety.moneyApp(access.front())
+        fun report(ok: Boolean) {
+            if (!ok) answer(tr("বস, কাজটা করতে পারলাম না।", "Boss, I could not do that."))
+        }
+        val changes = command.action == ScreenAction.TAP || command.action == ScreenAction.TYPE || command.action == ScreenAction.FIRST_VIDEO
+        if (money && (changes || command.action == ScreenAction.LOOK || command.action == ScreenAction.READ)) {
+            answer(tr("বস, টাকার অ্যাপ আমি পড়ি না, চাপও দিই না।", "Boss, I neither read nor touch money apps."))
+            return
+        }
+        when (command.action) {
+            ScreenAction.READ -> access.screenText(700).let { answer(it.ifEmpty { tr("স্ক্রিনে কোনো লেখা পেলাম না।", "I found no words on the screen.") }) }
+            ScreenAction.LOOK -> look(access)
+            ScreenAction.DOWN -> report(access.scroll(true))
+            ScreenAction.UP -> report(access.scroll(false))
+            ScreenAction.BACK -> report(access.back())
+            ScreenAction.RECENTS -> report(access.recents())
+            ScreenAction.NOTIFICATIONS -> report(access.notifications())
+            ScreenAction.FIRST_VIDEO -> report(access.playFirstVideo())
+            ScreenAction.TYPE -> report(access.type(command.text))
+            ScreenAction.TAP -> {
+                val found = access.find(command.text)
+                if (found == null) answer(tr("বস, স্ক্রিনে \"${command.text}\" পেলাম না।", "Boss, I cannot see \"${command.text}\"."))
+                else if (Safety.risky(found.first)) {
+                    ask(tr("\"${found.first}\" বাটনে চাপ দেব?", "Tap \"${found.first}\"?")) {
+                        // The screen may have changed while the question was open.
+                        access.find(command.text)?.let { access.tap(it.second) } == true
+                    }
+                } else report(access.tap(found.second))
+            }
+        }
+    }
+
+    /** Sends a picture of the screen to the AI, after a yes. */
+    private fun look(access: MotaAccess) {
+        if (accounts.isEmpty()) {
+            answer(access.screenText(700).ifEmpty { tr("বুঝতে হলে এআই কী লাগবে, বস।", "I need an AI key to understand it, boss.") })
+            return
+        }
+        access.picture { picture ->
+            val words = access.screenText()
+            val file = picture?.let { Attachments.fromBitmap(it) }
+            fun send() {
+                chat(
+                    "এটা আমার ফোনের স্ক্রিন। কী দেখছ সংক্ষেপে বলো।" + if (file == null) "\n" + words else "",
+                    listOfNotNull(file),
+                    plain = true
+                )
+            }
+            pending = Pending(tr("স্ক্রিনের ছবি এআই-কে পাঠাব?", "Send a picture of the screen to the AI?")) {
+                send()
+                true
+            }
+            say(pending!!.question)
+        }
+    }
+
+    private fun contact(name: String): Contact? {
+        if (!Contacts.allowed(app)) {
+            answer(tr("বস, আগে সেটিংসে কন্টাক্টের অনুমতি দিন।", "Boss, first allow contacts in Settings."))
+            return null
+        }
+        val found = Contacts.find(app, name)
+        if (found.size == 1) return found[0]
+        answer(
+            if (found.isEmpty()) tr("বস, কন্টাক্টে \"$name\" পেলাম না।", "Boss, no contact named \"$name\".")
+            else tr("বস, কয়েকজন আছে: ", "Boss, there are several: ") + found.take(5).joinToString { it.name } + tr("। পুরো নাম বলুন।", ". Say the full name.")
+        )
+        return null
+    }
+
+    private fun callName(name: String) {
+        val person = contact(name) ?: return
+        ask(tr("${person.name} (${person.number})-কে কল করার জন্য ডায়ালার খুলব?", "Open the dialer for ${person.name} (${person.number})?")) {
+            actions.dial(person.number)
+        }
+    }
+
+    private fun messageTo(command: Command.MessageTo) {
+        val person = contact(command.name) ?: return
+        val way = if (command.whatsApp) "WhatsApp" else "SMS"
+        ask(tr("${person.name} (${person.number})-কে $way-এ পাঠাব: \"${command.text}\"?", "Send to ${person.name} (${person.number}) by $way: \"${command.text}\"?")) {
+            val opened = actions.messageTo(person.number, command.text, command.whatsApp)
+            if (opened) {
+                used(if (command.whatsApp) "com.whatsapp" else null)
+                pressSendSoon(command.whatsApp, 8)
+            }
+            opened
+        }
+    }
+
+    /** Presses send once the chat is on screen; otherwise the user presses it. */
+    private fun pressSendSoon(whatsApp: Boolean, tries: Int) {
+        val access = MotaAccess.instance
+        if (access == null) {
+            answer(tr("বস, মেসেজ লিখে দিলাম। সেন্ড চাপুন।", "Boss, the message is ready. Press send."))
+            return
+        }
+        main.postDelayed({
+            val front = access.front().orEmpty()
+            val there = if (whatsApp) front == "com.whatsapp" else front.contains("mms") || front.contains("messaging")
+            when {
+                there && access.pressSend() -> answer(tr("পাঠিয়ে দিলাম, বস।", "Sent, boss."))
+                tries > 0 -> pressSendSoon(whatsApp, tries - 1)
+                else -> answer(tr("বস, সেন্ড চাপতে পারিনি। আপনি চাপুন।", "Boss, I could not press send. Please press it."))
+            }
+        }, 900)
+    }
+
     private fun offline(text: String) = mind.reply(text, talk == Talk.BENGALI, memories, tasks)
 
     /** Does several harmless things in one go and reports them together. */
@@ -606,17 +782,29 @@ class Assistant(context: Context) {
                 say4("বস, ইউটিউবে ${command.query} সার্চ দিচ্ছি।", "Boss, searching YouTube for ${command.query}.",
                     "बॉस, यूट्यूब पर ${command.query} खोज रहा हूँ।", "باس، یوٹیوب پر ${command.query} تلاش کر رہا ہوں۔")
             ) {
-                if (command.play) actions.playSong(command.query) else actions.youtube(command.query)
+                used("com.google.android.youtube")
+                val access = MotaAccess.instance
+                if (command.play && access != null) {
+                    // Show the results, then open the first video.
+                    actions.youtube(command.query).also { main.postDelayed({ access.playFirstVideo() }, 4000) }
+                } else if (command.play) actions.playSong(command.query) else actions.youtube(command.query)
             }
             is Command.SendMessage -> openNow(if (command.whatsApp) "WhatsApp" else tr("মেসেজ", "Messages")) {
                 actions.message(command.text, command.whatsApp)
             }
-            is Command.Search -> openNow(tr("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
+            is Command.Search -> search(command)
+            is Command.MessageTo -> messageTo(command)
+            is Command.CallName -> callName(command.name)
+            is Command.Recall -> recall(command.query)
+            is Command.Screen -> screen(command)
             is Command.OpenApp -> {
                 val app = actions.findApp(command.name)
                 if (app == null) answer(say4("\"${command.name}\" নামে কোনো অ্যাপ পাইনি।", "I found no app named \"${command.name}\".", "\"${command.name}\" नाम का कोई ऐप नहीं मिला।", "\"${command.name}\" نام کی کوئی ایپ نہیں ملی۔"))
                 else if (store.askBeforeOpen) ask(say4("${app.first} খুলব?", "Open ${app.first}?", "${app.first} खोलूँ?", "${app.first} کھولوں؟")) { actions.open(app.second) }
-                else openNow(app.first) { actions.open(app.second) }
+                else openNow(app.first) {
+                    used(app.second.`package` ?: app.second.component?.packageName)
+                    actions.open(app.second)
+                }
             }
             is Command.Alarm -> {
                 val set = Alarms.set(app, command.hour, command.minute, "")
@@ -689,13 +877,23 @@ class Assistant(context: Context) {
         else scheduleListen()
     }
 
-    private fun chat(text: String, files: List<Attachment>) {
+    /** "plain" answers are only spoken: what is on a screen must never turn into commands. */
+    private fun chat(text: String, files: List<Attachment>, plain: Boolean = false) {
         val shown = if (files.isEmpty()) text else text + "\n📎 " + files.joinToString { it.name }
         add(Message(true, shown, ai = true))
         val history = messages
-        val memory = memories
+        val old = ArchiveSearch.find(archive.all().dropLast(14), text, System.currentTimeMillis())
+        val memory = memories.takeLast(40) + old.map { "From an earlier chat on " + day(it.time) + " the user said: " + it.text.take(300) }
         // Without a working connection the small offline mind answers what it can.
         think({ keys -> Ai.reply(keys, history, memory, files) }, { if (files.isEmpty()) offline(text) else null }) { reply ->
+            if (plain) {
+                val spoken = reply.lines().filterNot {
+                    val line = it.trim()
+                    line.startsWith("CMD:") || line.startsWith("MAIL:") || line.startsWith("MEMORY:")
+                }.joinToString("\n").trim()
+                answer(spoken.ifEmpty { tr("বস, বুঝতে পারলাম না।", "Boss, I could not tell.") }, ai = false)
+                return@think
+            }
             if (reply.trim().startsWith("MAIL:")) {
                 val draft = reply.trim().removePrefix("MAIL:")
                 val subject = draft.substringBefore("|").trim()
@@ -710,7 +908,8 @@ class Assistant(context: Context) {
                 null -> answer(remember(reply), ai = true)
                 is Command.YouTube, is Command.OpenApp, is Command.Search, is Command.SendMessage, is Command.Alarm,
                 is Command.Reminder, is Command.Timer, is Command.Torch, is Command.Volume, is Command.Navigate,
-                is Command.Food, is Command.Model3d, is Command.Steps -> execute(command)
+                is Command.Food, is Command.Model3d, is Command.Steps, is Command.MessageTo, is Command.CallName,
+                is Command.Screen -> execute(command)
                 else -> answer(order.removePrefix("CMD:").trim(), ai = true)
             }
         }
@@ -722,7 +921,7 @@ class Assistant(context: Context) {
         val facts = marked.map { it.trim().removePrefix("MEMORY:").trim() }
             .filter { it.isNotEmpty() && it !in memories }
         if (facts.isNotEmpty()) {
-            memories = (memories + facts).takeLast(30)
+            memories = (memories + facts).takeLast(500)
             store.memories = memories
         }
         return rest.joinToString("\n").trim().ifEmpty { say4("মনে রাখলাম।", "I will remember that.", "याद रखूँगा।", "یاد رکھوں گا۔") }
@@ -816,7 +1015,7 @@ class Assistant(context: Context) {
 
     /** For harmless actions the user just asked for by name. */
     private fun openNow(name: String, message: String? = null, run: () -> Boolean) {
-        if (!visible && !Settings.canDrawOverlays(app)) {
+        if (!visible && !Settings.canDrawOverlays(app) && MotaAccess.instance == null) {
             answer(say4("অ্যাপের বাইরে থেকে কিছু খুলতে সেটিংসে ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app.", "सेटिंग में फ़्लोटिंग आइकन की अनुमति दीजिए।", "سیٹنگز میں فلوٹنگ آئیکن کی اجازت دیں۔"))
         } else {
             done(run(), message ?: say4("বস, $name খুলছি।", "Boss, opening $name.", "बॉस, $name खोल रहा हूँ।", "باس، $name کھول رہا ہوں۔"))
@@ -825,7 +1024,7 @@ class Assistant(context: Context) {
 
     private fun ask(question: String, run: () -> Boolean) {
         // Android blocks opening screens from the background without this permission.
-        if (!visible && !Settings.canDrawOverlays(app)) {
+        if (!visible && !Settings.canDrawOverlays(app) && MotaAccess.instance == null) {
             answer(say4("অ্যাপের বাইরে থেকে কিছু খুলতে সেটিংসে ভাসমান আইকনের অনুমতি দিন।", "Allow the floating icon in Settings to open things from outside the app.", "सेटिंग में फ़्लोटिंग आइकन की अनुमति दीजिए।", "سیٹنگز میں فلوٹنگ آئیکن کی اجازت دیں۔"))
             return
         }
@@ -909,6 +1108,7 @@ class Assistant(context: Context) {
 
     private fun add(message: Message) {
         messages = (messages + message).takeLast(Store.MAX_HISTORY)
+        archive.add(message)
         store.saveHistory(messages)
     }
 

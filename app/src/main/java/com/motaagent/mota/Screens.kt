@@ -304,10 +304,11 @@ private fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier
 private fun TalkChooser(assistant: Assistant) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Box(
-            Modifier.size(40.dp).background(Card, CircleShape).clickable { open = true }
+        Row(
+            Modifier.background(Card, CardShape).border(1.dp, Accent.copy(alpha = 0.6f), CardShape)
+                .clickable { open = true }.padding(horizontal = 10.dp, vertical = 8.dp)
                 .semantics { contentDescription = tr("কথার ভাষা", "Conversation language") },
-            contentAlignment = Alignment.Center
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Canvas(Modifier.size(22.dp)) {
                 val s = size.width
@@ -322,6 +323,8 @@ private fun TalkChooser(assistant: Assistant) {
                 }
                 drawPath(house, Accent, style = Stroke(s * 0.09f, cap = StrokeCap.Round))
             }
+            Spacer(Modifier.width(6.dp))
+            Text(assistant.talk.label, fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Talk.values().forEach { talk ->
@@ -449,7 +452,6 @@ private fun InputBar(assistant: Assistant, host: Host, onSent: () -> Unit) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(40.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             TextButton(onClick = host::toggleBackground, contentPadding = PaddingValues(4.dp)) {
                 Text(
@@ -734,10 +736,11 @@ private fun Colours(assistant: Assistant) {
     ) { Text(tr("আগের রঙে ফিরে যাও", "Reset colours"), color = Color.Black) }
 }
 
-private enum class Page { MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
+private enum class Page { CONTROL, MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
 
 @Composable
 private fun title(page: Page) = when (page) {
+    Page.CONTROL -> tr("স্ক্রিন নিয়ন্ত্রণ ও কন্টাক্ট", "Screen control and contacts")
     Page.MIND -> tr("মাইন্ড এপিআই কী", "Mind API key")
     Page.VOICE_KEY -> tr("ভয়েসের এপিআই কী", "Voice API key")
     Page.THEME -> tr("থিম ও রং পরিবর্তন করুন", "Theme and colours")
@@ -786,6 +789,31 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
             }
             when (current) {
                 null -> Unit
+                Page.CONTROL -> {
+                    Text(
+                        if (MotaAccess.instance != null) tr("✓ স্ক্রিন নিয়ন্ত্রণ চালু আছে", "✓ Screen control is on")
+                        else tr("স্ক্রিন নিয়ন্ত্রণ বন্ধ আছে", "Screen control is off"),
+                        color = if (MotaAccess.instance != null) Accent else Red, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        tr(
+                            "চালু করলে মোটা স্ক্রিন পড়তে, চাপ দিতে, স্ক্রল করতে, লিখতে ও মেসেজ পাঠাতে পারবে। শুধু আপনি বললে কাজ করে। টাকার অ্যাপে হাত দেয় না। পাঠানো, কেনা বা মোছার আগে জিজ্ঞেস করে।",
+                            "MOTA can then read, tap, scroll, type and send, only when you ask. It never touches money apps and asks before sending, buying or deleting."
+                        ),
+                        fontSize = 13.sp, color = Soft
+                    )
+                    Button(onClick = host::allowControl) { Text(tr("ফোনের সেটিংসে গিয়ে MOTA চালু করুন", "Turn MOTA on in phone settings")) }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = host::allowContacts) { Text(tr("কন্টাক্টের অনুমতি (নাম বলে মেসেজ ও কল)", "Contacts (message and call by name)")) }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        tr(
+                            "বলে দেখুন: \"রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি\", \"ফেসবুকে ঢুকো\", \"নিচে স্ক্রল করো\", \"স্ক্রিনে কী আছে\", \"স্ক্রিন দেখো\"।",
+                            "Try: \"scroll down\", \"read screen\", \"tap Search\"."
+                        ),
+                        fontSize = 13.sp
+                    )
+                }
                 Page.MIND -> Keys(assistant, false)
                 Page.VOICE_KEY -> {
                     SwitchRow(
