@@ -37,9 +37,12 @@ class DeviceTest {
         instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} android.permission.RECORD_AUDIO")
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
-        Thread.sleep(1700)
-        shot("splash")
-        Thread.sleep(7000)
+        // The emulator starts slowly, so the opening animation is photographed several times.
+        for (i in 1..5) {
+            Thread.sleep(700)
+            shot("splash$i")
+        }
+        Thread.sleep(6000)
         shot("home")
     }
 

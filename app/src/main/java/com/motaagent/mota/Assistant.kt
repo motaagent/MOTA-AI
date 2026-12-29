@@ -46,7 +46,7 @@ class Assistant(context: Context) {
 
     var mode by mutableStateOf(Mode.IDLE)
         private set
-    var status by mutableStateOf(tr("কণ্ঠ প্রস্তুত হচ্ছে...", "Preparing voice..."))
+    var status by mutableStateOf("")
     var messages by mutableStateOf(store.loadHistory())
         private set
     var pending by mutableStateOf<Pending?>(null)
@@ -226,6 +226,11 @@ class Assistant(context: Context) {
         tasks = store.tasks
         if (!speaker.ready) speaker.start()
         scheduleListen()
+        // An offline voice does not have to wait for the phone's own speech engine.
+        if (!introduced && store.ownVoice.isNotEmpty()) {
+            introduced = true
+            welcome()
+        }
     }
 
     fun onHide() {

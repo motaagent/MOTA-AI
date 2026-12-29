@@ -73,7 +73,9 @@ class CommandParserTest {
     }
 
     @Test fun voiceKeys() {
-        assertEquals("ElevenLabs", VoiceApi.detect("sk_example"))
+        // "sk_" alone does not show the company, so the user chooses it.
+        assertNull(VoiceApi.detect("sk_example"))
+        assertEquals("Cartesia", VoiceApi.detect("sk_car_example"))
         assertEquals("Gemini", VoiceApi.detect("AIzaExample"))
         assertNull(VoiceApi.detect("gsk_example"))
     }
