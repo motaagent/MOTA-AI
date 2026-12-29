@@ -13,6 +13,10 @@ import android.os.Process
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /** eSpeak NG, through src/main/cpp/motaspeak.c. Only the Dhwani voice uses it. */
@@ -165,6 +169,12 @@ private class PiperEngine(private val context: Context) : Engine {
 class OfflineVoice(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    // Sound is played on its own thread, so that the next piece is made meanwhile.
+    private val speakers = Executors.newSingleThreadExecutor()
+    /** Short answers said before are not made again. Used on the worker thread only. */
+    private val kept = object : LinkedHashMap<String, ShortArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShortArray>?) = size > 40
+    }
     private var engine: Engine? = null
     private var engineName = ""
 
@@ -223,35 +233,65 @@ class OfflineVoice(private val context: Context) {
             val note = crashNote(name)
             var track: AudioTrack? = null
             var written = 0
+            var playing: Future<*>? = null
+            val ready = LinkedBlockingQueue<ShortArray>(3)
+            val finished = AtomicBoolean(false)
             val result = runCatching {
                 check(!note.exists()) {
                     tr("আগের বার অ্যাপ বন্ধ হয়ে গিয়েছিল, ধাপ: ", "the app closed last time, at step: ") + note.readText()
                 }
                 try {
                     val voice = engine(name)
-                    for (make in voice.sentences(text)) {
-                        if (mine != generation) break
-                        // Only the first sound after loading is watched.
-                        if (note.exists()) note.writeText("sound")
-                        val sound = pcm(make())
-                        note.delete()
-                        val player = track ?: player(voice.rate).also {
-                            track = it
-                            it.play()
+                    fun play(sound: ShortArray) {
+                        if (playing == null) {
+                            val player = player(voice.rate).also { track = it }
+                            player.play()
                             main.post { if (mine == generation) onStart() }
+                            playing = speakers.submit {
+                                while (mine == generation) {
+                                    val next = ready.poll(50, TimeUnit.MILLISECONDS)
+                                    if (next == null) {
+                                        if (finished.get() && ready.isEmpty()) break
+                                        continue
+                                    }
+                                    var at = 0
+                                    while (at < next.size && mine == generation) {
+                                        val count = player.write(next, at, minOf(2400, next.size - at))
+                                        check(count > 0) { "audio output failed" }
+                                        at += count
+                                        written += count
+                                    }
+                                }
+                            }
                         }
-                        var at = 0
-                        while (at < sound.size && mine == generation) {
-                            val count = player.write(sound, at, minOf(2400, sound.size - at))
-                            check(count > 0) { "audio output failed" }
-                            at += count
-                            written += count
+                        while (mine == generation && playing?.isDone != true && !ready.offer(sound, 50, TimeUnit.MILLISECONDS)) Unit
+                    }
+                    for (chunk in Chunks.split(text)) {
+                        if (mine != generation) break
+                        val key = "$name|$chunk"
+                        val before = kept[key]
+                        if (before != null) {
+                            play(before)
+                            continue
                         }
+                        val made = ArrayList<ShortArray>()
+                        for (make in voice.sentences(chunk)) {
+                            if (mine != generation) break
+                            // Only the first sound after loading is watched.
+                            if (note.exists()) note.writeText("sound")
+                            val sound = pcm(make())
+                            note.delete()
+                            made.add(sound)
+                            play(sound)
+                        }
+                        if (chunk.length <= 80 && made.size == 1 && mine == generation) kept[key] = made[0]
                     }
                 } finally {
                     // Reaching here means nothing crashed.
                     note.delete()
+                    finished.set(true)
                 }
+                playing?.get()
                 // Wait for the end of the sound.
                 var waited = 0
                 while (mine == generation && waited < 200 && (track?.playbackHeadPosition ?: written) < written) {
@@ -259,6 +299,8 @@ class OfflineVoice(private val context: Context) {
                     waited++
                 }
             }
+            finished.set(true)
+            runCatching { playing?.get() }
             runCatching {
                 track?.pause()
                 track?.flush()
