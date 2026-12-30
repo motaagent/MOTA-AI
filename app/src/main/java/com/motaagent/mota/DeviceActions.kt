@@ -95,6 +95,22 @@ class DeviceActions(private val context: Context) {
         if (packageName == "com.android.vending") start(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(query))).setPackage(packageName))
         else start(Intent(Intent.ACTION_SEARCH).setPackage(packageName).putExtra(android.app.SearchManager.QUERY, query))
 
+    /** A search page of the app where it has one; otherwise just the app, with the words copied. */
+    fun searchApp(app: Understand.App, query: String): Boolean {
+        val words = Uri.encode(query)
+        val address = when (app.id) {
+            "youtube" -> "https://www.youtube.com/results?search_query=$words"
+            "instagram" -> "https://www.instagram.com/explore/search/keyword/?q=$words"
+            "facebook" -> "https://www.facebook.com/search/top/?q=$words"
+            "tiktok" -> "https://www.tiktok.com/search?q=$words"
+            "playstore" -> "market://search?q=$words"
+            "maps" -> "geo:0,0?q=$words"
+            else -> null
+        }
+        if (address != null && start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage(app.packageName))) return true
+        return openPackage(app.packageName)
+    }
+
     /** Opens the chat with this person and the words already typed. */
     fun messageTo(number: String, text: String, whatsApp: Boolean): Boolean = start(
         if (whatsApp) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + Contacts.international(number) + "?text=" + Uri.encode(text)))

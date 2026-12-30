@@ -195,9 +195,25 @@ class Speaker(
         return tr("কণ্ঠ নম্বর ", "Voice ") + numbers[index] + indian + net
     }
 
+    private val louder = Runnable { volume(1f) }
+
+    private fun volume(level: Float) {
+        offline.volume = level
+        runCatching { player?.setVolume(level, level) }
+    }
+
+    /** Softer for a moment, while someone else seems to be talking. */
+    fun duck() {
+        main.removeCallbacks(louder)
+        volume(0.3f)
+        main.postDelayed(louder, 1800)
+    }
+
     val speaking get() = offline.speaking || fetching || runCatching { player?.isPlaying == true }.getOrDefault(false) || tts?.isSpeaking == true
 
     fun stop() {
+        main.removeCallbacks(louder)
+        offline.volume = 1f
         utterance++
         fetching = false
         offline.stop()

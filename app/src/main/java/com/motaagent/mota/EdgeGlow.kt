@@ -28,7 +28,7 @@ class EdgeGlow(context: Context) : View(context) {
         val time = SystemClock.uptimeMillis()
         shownLevel += (level - shownLevel) * 0.2f
         val breath = 0.5f + 0.5f * sin(time / 260f)
-        val wide = resources.displayMetrics.density * (16f + 10f * breath + 22f * shownLevel)
+        val wide = resources.displayMetrics.density * (8f + 5f * breath + 11f * shownLevel)
         val shift = (time % 2400L) / 2400f * h
         fun strip(left: Float, top: Float, right: Float, bottom: Float, fromX: Float, fromY: Float, toX: Float, toY: Float) {
             // The colour runs along the edge and fades towards the middle of the screen.
@@ -58,7 +58,7 @@ class EdgeGlow(context: Context) : View(context) {
             PixelFormat.TRANSLUCENT
         ).apply {
             // Android lets touches pass only through windows that are not fully solid.
-            alpha = 0.8f
+            alpha = 0.55f
         }
     }
 }

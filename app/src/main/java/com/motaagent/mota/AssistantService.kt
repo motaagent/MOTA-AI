@@ -140,7 +140,7 @@ class AssistantService : Service() {
                     params.y = startY + (event.rawY - downY).toInt()
                     windows.updateViewLayout(v, params)
                 }
-                MotionEvent.ACTION_UP -> if (abs(event.rawX - downX) < 20 && abs(event.rawY - downY) < 20) {
+                MotionEvent.ACTION_UP -> if (abs(event.rawX - downX) < 20 && abs(event.rawY - downY) < 20 && !assistant.stopTalking()) {
                     runCatching {
                         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }

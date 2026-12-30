@@ -87,6 +87,10 @@ class Assistant(context: Context) {
     var model by mutableStateOf<Model?>(null)
         private set
     private val mind = OfflineMind()
+    /** Set while MOTA waits for the words of a message. */
+    private var awaiting: ((String) -> Unit)? = null
+    /** The note being dictated, until "নোট শেষ". */
+    private var dictation: StringBuilder? = null
     private val archive = Archive(java.io.File(context.filesDir, "archive.jsonl"))
     /** The app MOTA opened last, used when its own screen is in front. */
     private var lastApp: String? = null
@@ -459,7 +463,7 @@ class Assistant(context: Context) {
      */
     private fun actEarly(heard: String) {
         dropEarly()
-        if (pending != null || asleep) return
+        if (pending != null || awaiting != null || dictation != null || asleep) return
         val afterWake = CommandParser.afterWakeWord(heard)
         if (wakeWord && afterWake == null && SystemClock.elapsedRealtime() >= awakeUntil) return
         val instant = when (val command = CommandParser.parse(afterWake ?: heard)) {
@@ -532,7 +536,7 @@ class Assistant(context: Context) {
     private fun understand(guesses: List<String>) {
         // Prefer a guess that is a known command over the recogniser's first choice.
         // For "open ..." prefer the guess that names an installed app.
-        val heard = guesses.firstOrNull {
+        val heard = if (dictation != null || awaiting != null) guesses.first() else guesses.firstOrNull {
             val command = CommandParser.parse(CommandParser.afterWakeWord(it) ?: it)
             command is Command.OpenApp && actions.findApp(command.name) != null
         } ?: guesses.firstOrNull {
@@ -543,7 +547,8 @@ class Assistant(context: Context) {
         val said = afterWake?.takeIf { it.isNotEmpty() } ?: heard
         val command = CommandParser.parse(said)
         // After the wake word, follow-up sentences do not need it again for a while.
-        val awake = !wakeWord || afterWake != null || pending != null || SystemClock.elapsedRealtime() < awakeUntil
+        val awake = !wakeWord || afterWake != null || pending != null || awaiting != null || dictation != null ||
+            SystemClock.elapsedRealtime() < awakeUntil
         if (!asleep && awake) {
             stayAwake()
             onNotice?.invoke(heard)
@@ -567,8 +572,26 @@ class Assistant(context: Context) {
         stopListening()
         mode = Mode.IDLE
         pending = null
-        val command = CommandParser.parse(text)
         mind.listen(text)
+        dictation?.let { note ->
+            dictate(note, text)
+            return
+        }
+        awaiting?.let { next ->
+            awaiting = null
+            add(Message(true, text))
+            if (CommandParser.isCancel(text)) answer(spoken("ঠিক আছে, বাদ দিলাম।", "Okay, I dropped it."))
+            else next(text)
+            return
+        }
+        val command = CommandParser.parse(text)
+        // Without an online AI, MOTA picks up facts the user says about themselves.
+        if (command is Command.Chat && accounts.isEmpty()) {
+            Understand.fact(text)?.takeIf { it !in memories }?.let {
+                memories = memories + it
+                store.memories = memories
+            }
+        }
         if (attachments.isEmpty() && command is Command.Chat && accounts.isEmpty()) {
             add(Message(true, text, ai = true))
             answer(offline(text) ?: mind.unknown(talk == Talk.BENGALI), ai = true)
@@ -609,6 +632,7 @@ class Assistant(context: Context) {
                 openNow(spoken("ইন্টারনেট সার্চ", "web search")) { actions.webSearch(command.query) }
             target.contains("youtube") -> openNow(spoken("ইউটিউব সার্চ", "YouTube search")) { actions.youtube(command.query) }
             Safety.moneyApp(target) -> answer(spoken("বস, টাকার অ্যাপে আমি হাত দিই না।", "Boss, I do not touch money apps."))
+            access == null && Understand.appFor(target) != null -> appSearch(Understand.appFor(target)!!, command.query)
             access == null -> {
                 if (actions.searchIn(target, command.query)) answer(spoken("সার্চ দিলাম, বস।", "Searched, boss."))
                 else {
@@ -631,6 +655,77 @@ class Assistant(context: Context) {
 
     /** Words MOTA says: Bengali unless the conversation itself is in English. */
     private fun spoken(bn: String, en: String) = if (talk == Talk.ENGLISH) en else bn
+
+    private fun addNote(text: String) {
+        store.notes = store.notes + (now("d MMM") + ": " + text)
+        answer(spoken("নোট করে রাখলাম, বস।", "Noted, boss."))
+    }
+
+    private fun dictate(note: StringBuilder, text: String) {
+        add(Message(true, text))
+        val normal = CommandParser.normalize(text)
+        val end = listOf("নোট শেষ", "লেখা শেষ", "note shesh", "end note").map { CommandParser.normalize(it) }
+            .firstOrNull { normal == it || normal.endsWith(" $it") }
+        val words = if (end == null) text else normal.removeSuffix(end).trim()
+        if (words.isNotEmpty()) note.append(if (note.isEmpty()) "" else " ").append(words)
+        if (end == null) {
+            status = spoken("নোটে লিখছি... শেষে বলুন \"নোট শেষ\"", "Writing the note... say \"note shesh\" to finish")
+            scheduleListen()
+            return
+        }
+        dictation = null
+        if (note.isEmpty()) answer(spoken("কিছু লেখা হয়নি।", "Nothing was written.")) else addNote(note.toString())
+    }
+
+    /** Searches inside the named app as far as that app allows from outside. */
+    private fun appSearch(app: Understand.App, query: String) {
+        openNow(spoken("${app.label} সার্চ", "${app.label} search")) {
+            used(app.packageName)
+            actions.copy(query)
+            actions.searchApp(app, query)
+        }
+    }
+
+    private fun appMessage(app: Understand.App, name: String, text: String) {
+        if (text.isEmpty()) {
+            awaiting = { appMessage(app, name, it) }
+            answer(spoken("$name-কে কী লিখব, বস?", "What shall I write to $name?"))
+            return
+        }
+        ask(spoken(
+            "${app.label} খুলে লেখাটা কপি করে দেব? $name-কে বেছে পেস্ট করে সেন্ড আপনি করবেন।",
+            "Open ${app.label} with the words copied? You pick $name, paste and send."
+        )) {
+            actions.copy(text)
+            used(app.packageName)
+            actions.openPackage(app.packageName)
+        }
+    }
+
+    fun backup() = Backup(memories, store.notes, store.tasks, archive.all())
+
+    /** Adds what another phone saved to what is here. */
+    fun restore(saved: Backup) {
+        val all = backup().merge(saved)
+        memories = all.memories.takeLast(500)
+        store.memories = memories
+        store.notes = all.notes
+        store.tasks = all.tasks
+        tasks = store.tasks
+        archive.replace(all.talk)
+        messages = all.talk.takeLast(Store.MAX_HISTORY)
+        store.saveHistory(messages)
+    }
+
+    /** Stops MOTA talking; false if it was not. */
+    fun stopTalking(): Boolean {
+        if (mode != Mode.SPEAKING) return false
+        stopListening()
+        speaker.stop()
+        mode = Mode.IDLE
+        scheduleListen()
+        return true
+    }
 
     private fun needControl() = answer(
         spoken("বস, এই ভার্সনে স্ক্রিন নিয়ন্ত্রণ নেই, কারণ এটা থাকলে ফোন অ্যাপ ইনস্টল করতে দেয় না।",
@@ -732,6 +827,11 @@ class Assistant(context: Context) {
 
     private fun messageTo(command: Command.MessageTo) {
         val person = contact(command.name) ?: return
+        if (command.text.isEmpty()) {
+            awaiting = { messageTo(command.copy(text = it)) }
+            answer(spoken("${person.name}-কে কী লিখব, বস?", "What shall I write to ${person.name}?"))
+            return
+        }
         val way = if (command.whatsApp) "WhatsApp" else "SMS"
         ask(spoken("${person.name} (${person.number})-কে $way-এ পাঠাব: \"${command.text}\"?", "Send to ${person.name} (${person.number}) by $way: \"${command.text}\"?")) {
             val opened = actions.messageTo(person.number, command.text, command.whatsApp)
@@ -848,6 +948,26 @@ class Assistant(context: Context) {
             is Command.MessageTo -> messageTo(command)
             is Command.CallName -> callName(command.name)
             is Command.Recall -> recall(command.query)
+            is Command.AppSearch -> appSearch(Understand.app(command.app), command.query)
+            is Command.AppMessage -> appMessage(Understand.app(command.app), command.name, command.text)
+            is Command.AddNote -> addNote(command.text)
+            Command.StartNote -> {
+                dictation = StringBuilder()
+                answer(spoken("বলুন বস, আমি লিখছি। শেষ হলে বলবেন, নোট শেষ।", "Go ahead, I am writing. Say \"note shesh\" when done."))
+            }
+            Command.ReadNotes -> {
+                val notes = store.notes
+                answer(if (notes.isEmpty()) spoken("কোনো নোট নেই, বস।", "No notes yet, boss.")
+                    else spoken("আপনার নোট: ", "Your notes: ") + notes.takeLast(10).joinToString("\n"))
+            }
+            Command.DeleteNote -> {
+                val last = store.notes.lastOrNull()
+                if (last == null) answer(spoken("কোনো নোট নেই, বস।", "No notes yet, boss."))
+                else ask(spoken("এই নোটটা মুছব? ", "Delete this note? ") + last.take(120)) {
+                    store.notes = store.notes.dropLast(1)
+                    true
+                }
+            }
             is Command.Screen -> screen(command)
             is Command.OpenApp -> {
                 val app = actions.findApp(command.name)
@@ -961,7 +1081,8 @@ class Assistant(context: Context) {
                 is Command.YouTube, is Command.OpenApp, is Command.Search, is Command.SendMessage, is Command.Alarm,
                 is Command.Reminder, is Command.Timer, is Command.Torch, is Command.Volume, is Command.Navigate,
                 is Command.Food, is Command.Model3d, is Command.Steps, is Command.MessageTo, is Command.CallName,
-                is Command.Screen -> execute(command)
+                is Command.Screen, is Command.AppSearch, is Command.AppMessage, is Command.AddNote,
+                Command.StartNote, Command.ReadNotes -> execute(command)
                 else -> answer(order.removePrefix("CMD:").trim(), ai = true)
             }
         }
@@ -1102,7 +1223,7 @@ class Assistant(context: Context) {
             mode = Mode.SPEAKING
             main.removeCallbacks(bargeTask)
             bargeTask = Runnable { if (mode == Mode.SPEAKING) listenWhileSpeaking(text) }
-            main.postDelayed(bargeTask, 700)
+            main.postDelayed(bargeTask, 400)
             main.removeCallbacks(speechCheck)
             main.postDelayed(speechCheck, 6000)
         } else {
@@ -1133,6 +1254,8 @@ class Assistant(context: Context) {
             onReady = {},
             onLevel = { level = it },
             onPartial = { heard ->
+                // Speaking more softly lets the microphone hear the user better.
+                if (!cutIn && CommandParser.otherVoice(heard, spoken)) speaker.duck()
                 val words = mine(heard)
                 if (words != null) {
                     if (!cutIn) interrupt()

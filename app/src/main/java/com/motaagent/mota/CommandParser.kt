@@ -14,6 +14,12 @@ sealed class Command {
     data class MessageTo(val name: String, val text: String, val whatsApp: Boolean) : Command()
     data class CallName(val name: String) : Command()
     data class Recall(val query: String) : Command()
+    data class AppSearch(val app: String, val query: String) : Command()
+    data class AppMessage(val app: String, val name: String, val text: String) : Command()
+    data class AddNote(val text: String) : Command()
+    object StartNote : Command()
+    object ReadNotes : Command()
+    object DeleteNote : Command()
     data class Screen(val action: ScreenAction, val text: String = "") : Command()
     data class OpenApp(val name: String) : Command()
     data class Alarm(val hour: Int, val minute: Int) : Command()
@@ -92,6 +98,7 @@ object CommandParser {
         val t = normalize(input)
         val tokens = t.split(" ")
 
+        parseNote(t)?.let { return it }
         parseControl(t)?.let { return it }
         parseSteps(t)?.let { return it }
         if (t in words("শুভ সকাল", "গুড মর্নিং", "good morning", "shuvo sokal")) return Command.GoodMorning
@@ -105,6 +112,7 @@ object CommandParser {
             return Command.ShowMota
         }
         parseChatGpt(t)?.let { return it }
+        parseAppAsk(t)?.let { return it }
         parse3d(t)?.let { return it }
         parseFood(t)?.let { return it }
         if (t.hasAny(words("ক্যামেরা দিয়ে দেখ", "ক্যামেরায় দেখ", "সামনে কি আছে দেখ", "সামনে কী আছে দেখ", "look through camera", "camera diye dekho"))) {
@@ -174,12 +182,20 @@ object CommandParser {
         return null
     }
 
-    private val stopWords = words("থামো", "থাম", "থামুন", "চুপ", "মোটা", "stop", "mota", "रुको", "رکو")
+    private val stopWords = words("থামো", "থাম", "থামুন", "থামাও", "চুপ", "শোনো", "শুনো", "দাঁড়াও", "wait", "মোটা", "stop", "mota", "रुको", "رکو")
 
     /**
      * The microphone also hears MOTA's own voice. Returns what the user said over it,
      * or null when the words are only MOTA's.
      */
+    /** Whether the microphone caught any word that MOTA is not saying itself. */
+    fun otherVoice(heard: String, spoken: String): Boolean {
+        val own = normalize(spoken).split(" ")
+        return normalize(heard).split(" ").any { word ->
+            word.length > 1 && own.none { it == word || (word.length > 3 && it.startsWith(word.take(3))) }
+        }
+    }
+
     fun userWords(heard: String, spoken: String, answering: Boolean = false): String? {
         val tokens = normalize(heard).split(" ").filter { it.isNotEmpty() }
         val own = normalize(spoken).split(" ")
@@ -217,6 +233,10 @@ object CommandParser {
     }
 
     /** true = yes, false = no, null = neither. Used to confirm actions by voice. */
+    /** Only a bare "no" cancels; "আমি আসব না" is a real message. */
+    fun isCancel(text: String): Boolean =
+        normalize(text) in listOf("না", "থাক", "না থাক", "বাতিল", "বাদ দাও", "no", "cancel").map(::normalize)
+
     fun yesNo(text: String): Boolean? {
         val tokens = normalize(text).split(" ")
         if (tokens.size > 4) return null
@@ -483,6 +503,52 @@ object CommandParser {
         }
     }
 
+    private val noteStarts = words(
+        "আমার নোটে লিখে রাখো", "নোটে লিখে রাখো", "নোট করে রাখো", "নোট করে রাখ", "নোট করে রাখবে", "নোট লিখে রাখো",
+        "নোট করো", "নোট কর", "নোট রাখো", "লিখে রাখো", "take a note", "make a note", "note koro"
+    )
+
+    private fun parseNote(t: String): Command? {
+        if (t in words("নোট পড়ো", "আমার নোট পড়ো", "নোটগুলো পড়ো", "আমার নোটগুলো পড়ো", "আগের নোটগুলো পড়ো", "নোট দেখাও", "আমার নোট দেখাও", "নোটগুলো দেখাও", "read my notes", "show my notes")) {
+            return Command.ReadNotes
+        }
+        if (t in words("শেষ নোট মুছো", "শেষ নোট মুছে দাও", "শেষ নোট ডিলিট করো", "delete last note")) return Command.DeleteNote
+        if (t in noteStarts) return Command.StartNote
+        noteStarts.firstOrNull { t.startsWith("$it ") }?.let { return Command.AddNote(t.removePrefix(it).trim()) }
+        noteStarts.firstOrNull { t.endsWith(" $it") }?.let { return Command.AddNote(t.removeSuffix(it).trim()) }
+        return null
+    }
+
+    private val searchVerbs = words("সার্চ করে দাও", "সার্চ দাও", "সার্চ দে", "সার্চ করো", "সার্চ কর", "সার্চ", "খুঁজে দাও", "খুঁজে বের করো", "খোঁজো", "search for", "search")
+    private val appFillers = words("গিয়ে", "ঢুকে", "ভিতরে", "ভেতরে", "থেকে", "যেয়ে")
+    private val textVerbs = words(
+        "মেসেজ করে দাও", "মেসেজ করে দিবা", "মেসেজ করো", "মেসেজ কর", "মেসেজ দাও", "মেসেজ পাঠাও", "মেসেজ লিখো", "মেসেজ লিখে দাও", "message", "dm"
+    )
+
+    /** "ইনস্টাগ্রামে সাদিক সার্চ দাও" searches in Instagram, whatever app is open now. */
+    private fun parseAppAsk(t: String): Command? {
+        val (app, rest) = Understand.mention(t) ?: return null
+        if (app.id == "youtube") return null
+        val tokens = rest.split(" ").filterNot { it in appFillers }
+        val clean = tokens.joinToString(" ")
+
+        if (app.id in listOf("instagram", "facebook", "messenger")) {
+            val to = tokens.indexOfFirst { it.length > 2 && it.endsWith(normalize("কে")) }
+            if (to in 0..3) {
+                val after = tokens.drop(to + 1).joinToString(" ")
+                val verb = textVerbs.firstOrNull { after == it || after.startsWith("$it ") || after.endsWith(" $it") }
+                if (verb != null) {
+                    val name = (tokens.take(to) + tokens[to].dropLast(normalize("কে").length)).joinToString(" ")
+                    val body = after.removePrefix(verb).removeSuffix(verb).trim().removePrefix(normalize("যে") + " ")
+                    return Command.AppMessage(app.id, name, body)
+                }
+            }
+        }
+        val verb = searchVerbs.firstOrNull { clean.endsWith(" $it") || clean.startsWith("$it ") } ?: return null
+        val query = clean.removeSuffix(verb).removePrefix(verb).trim().removeSuffix(" on").removeSuffix(" in").trim()
+        return if (query.isEmpty()) null else Command.AppSearch(app.id, query)
+    }
+
     private val messageVerbs = words(
         "হোয়াটসঅ্যাপ মেসেজ পাঠাও", "মেসেজ করে দাও", "মেসেজ করে দিবা", "মেসেজ করো", "মেসেজ দাও", "মেসেজ পাঠাও", "মেসেজ লিখো",
         "এসএমএস করে দাও", "এসএমএস করো", "এসএমএস দাও", "এসএমএস পাঠাও", "লিখে পাঠাও", "লিখে দাও", "লিখো", "লেখো", "পাঠাও"
@@ -504,6 +570,8 @@ object CommandParser {
         if (after in words("কল করো", "কল দাও", "ফোন করো", "ফোন দাও", "কল কর", "ফোন দে")) return Command.CallName(name)
         val mentions = whatsApp || t.hasAny(words("মেসেজ", "এসএমএস", "লিখে"))
         if (!mentions) return null
+        // "সাদিককে মেসেজ দাও" says nothing to write yet; MOTA asks for it.
+        if (after in messageVerbs && t.hasAny(words("মেসেজ", "এসএমএস"))) return Command.MessageTo(name, "", whatsApp)
         val first = messageVerbs.firstOrNull { after.startsWith("$it ") }
         val last = messageVerbs.firstOrNull { after.endsWith(" $it") }
         val body = when {

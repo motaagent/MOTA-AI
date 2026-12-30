@@ -1,6 +1,11 @@
 package com.motaagent.mota
 
 import android.Manifest
+import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -29,6 +34,7 @@ interface Host {
     fun takePhoto()
     fun allowControl()
     fun allowContacts()
+    fun google(save: Boolean)
 }
 
 class MainActivity : ComponentActivity(), Host {
@@ -65,6 +71,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        saving = savedInstanceState?.getBoolean("saving", true) ?: true
         assistant.onCamera = ::takePhoto
         val app = application as MotaApplication
         setContent {
@@ -145,6 +152,71 @@ class MainActivity : ComponentActivity(), Host {
     override fun allowContacts() {
         afterPermission = null
         permissions.launch(arrayOf(Manifest.permission.READ_CONTACTS))
+    }
+
+    /** True to save this phone's data to Google, false to bring the saved data here. */
+    private var saving = true
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("saving", saving)
+    }
+    private val googleScreen = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(it.data).accessToken }
+            .onSuccess { token -> sync(token) }
+            .onFailure { error ->
+                assistant.status = googleFailed(error.message)
+                Toast.makeText(this, assistant.status, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun googleFailed(why: String?) =
+        tr("গুগল লগইন হলো না: ", "Google sign-in failed: ") + why.orEmpty()
+
+    override fun google(save: Boolean) {
+        saving = save
+        assistant.status = tr("গুগলে যুক্ত হচ্ছে...", "Connecting to Google...")
+        val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DriveSync.SCOPE))).build()
+        Identity.getAuthorizationClient(this).authorize(request)
+            .addOnSuccessListener { result ->
+                val screen = result.pendingIntent
+                if (result.hasResolution() && screen != null) googleScreen.launch(IntentSenderRequest.Builder(screen.intentSender).build())
+                else sync(result.accessToken)
+            }
+            .addOnFailureListener {
+                assistant.status = googleFailed(it.message)
+                Toast.makeText(this, assistant.status, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun sync(token: String?) {
+        if (token == null) {
+            assistant.status = googleFailed(null)
+            return
+        }
+        val save = saving
+        val here = assistant.backup()
+        Thread {
+            val result = runCatching {
+                val saved = DriveSync.download(token)?.takeIf { it.isNotBlank() }?.let { Backup.read(it) }
+                // Saving also keeps what an earlier phone stored there.
+                if (save) DriveSync.upload(token, (saved?.merge(here) ?: here).toJson())
+                saved
+            }
+            runOnUiThread {
+                result.onSuccess { saved ->
+                    if (!save && saved != null) assistant.restore(saved)
+                    val text = if (save) tr("গুগলে সেভ হয়েছে।", "Saved to Google.")
+                    else if (saved == null) tr("গুগলে আগের কোনো ডেটা নেই।", "Nothing saved on Google yet.")
+                    else tr("গুগল থেকে ডেটা আনা হয়েছে।", "Data brought from Google.")
+                    assistant.status = text
+                    Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                }.onFailure {
+                    assistant.status = googleFailed(it.message)
+                    Toast.makeText(this, assistant.status, Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     override fun voiceSettings() = openPage(Intent("com.android.settings.TTS_SETTINGS"))

@@ -171,6 +171,7 @@ class OfflineVoice(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     // Sound is played on its own thread, so that the next piece is made meanwhile.
     private val speakers = Executors.newSingleThreadExecutor()
+    @Volatile var volume = 1f
     /** Short answers said before are not made again. Used on the worker thread only. */
     private val kept = object : LinkedHashMap<String, ShortArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShortArray>?) = size > 40
@@ -257,6 +258,7 @@ class OfflineVoice(private val context: Context) {
                                     }
                                     var at = 0
                                     while (at < next.size && mine == generation) {
+                                        player.setVolume(volume)
                                         val count = player.write(next, at, minOf(2400, next.size - at))
                                         check(count > 0) { "audio output failed" }
                                         at += count

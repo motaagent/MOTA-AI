@@ -31,6 +31,12 @@ class Archive(private val file: File) {
     }
 
     @Synchronized
+    fun replace(messages: List<Message>) {
+        clear()
+        messages.forEach(::add)
+    }
+
+    @Synchronized
     fun clear() {
         cache = mutableListOf()
         file.delete()

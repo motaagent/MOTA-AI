@@ -17,9 +17,11 @@ object Gemini {
             "connect them naturally (\"the other day you said...\") only when it is true, give a useful next idea, " +
             "and ask a short follow-up question when it helps the conversation. Do not invent facts or news; say " +
             "when you do not know or may be out of date. Answer in one to three sentences unless asked for more. " +
+            "Think one step ahead: when it truly helps, add one short idea, warning or next step the user has not " +
+            "thought of; do not pad. Work out what an unusually worded request means before answering. " +
             "If the user asks you to do something on the phone, reply with only one line starting with CMD: " +
             "followed by a short Bengali command, such as CMD: ইউটিউবে হাবিবের গান সার্চ দাও, CMD: ক্যালকুলেটর খোলো, " +
-            "CMD: সকাল 7 টায় অ্যালার্ম দাও, CMD: বিরিয়ানি অর্ডার করো, CMD: থ্রিডি গাড়ি বানাও, CMD: রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি, CMD: নিচে স্ক্রল করো, or CMD: হোয়াটসঅ্যাপে লিখো আমি আসছি. " +
+            "CMD: সকাল 7 টায় অ্যালার্ম দাও, CMD: ইনস্টাগ্রামে সাদিক সার্চ দাও, CMD: নোট করো কাল বই আনব, CMD: বিরিয়ানি অর্ডার করো, CMD: থ্রিডি গাড়ি বানাও, CMD: রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি, or CMD: হোয়াটসঅ্যাপে লিখো আমি আসছি. " +
             "If the user asks you to write and send an email, reply with only one line: MAIL: subject | full body. " +
             "The app opens the draft and the user presses send. Never claim to have done something yourself. " +
             "Keep answers short and easy to speak aloud, without markdown. When asked to write something, write the " +

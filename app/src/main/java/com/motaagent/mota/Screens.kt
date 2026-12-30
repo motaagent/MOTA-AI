@@ -736,10 +736,11 @@ private fun Colours(assistant: Assistant) {
     ) { Text(tr("আগের রঙে ফিরে যাও", "Reset colours"), color = Color.Black) }
 }
 
-private enum class Page { CONTROL, MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
+private enum class Page { BACKUP, CONTROL, MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
 
 @Composable
 private fun title(page: Page) = when (page) {
+    Page.BACKUP -> tr("গুগল দিয়ে ডেটা সেভ", "Google sign-in and backup")
     Page.CONTROL -> tr("কন্টাক্ট ও সাইড লাইট", "Contacts and side light")
     Page.MIND -> tr("মাইন্ড এপিআই কী", "Mind API key")
     Page.VOICE_KEY -> tr("ভয়েসের এপিআই কী", "Voice API key")
@@ -789,6 +790,20 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
             }
             when (current) {
                 null -> Unit
+                Page.BACKUP -> {
+                    Text(
+                        tr(
+                            "স্মৃতি, নোট, কাজ আর কথা আপনার নিজের Google Drive-এর লুকানো ফোল্ডারে থাকে। অন্য ফোনে একই অ্যাকাউন্ট দিয়ে \"ফেরত আনুন\" চাপুন। এপিআই কী পাঠানো হয় না।",
+                            "Memories, notes, tasks and talk are kept in a hidden folder of your own Google Drive. On another phone, sign in with the same account and press Restore. API keys are not sent."
+                        ),
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { host.google(true) }) { Text(tr("Google-এ সেভ করুন", "Sign in and save to Google")) }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { host.google(false) }) { Text(tr("Google থেকে ফেরত আনুন", "Sign in and restore from Google")) }
+                    Text(assistant.status, fontSize = 13.sp, color = Accent)
+                }
                 Page.CONTROL -> {
                     Button(onClick = host::allowContacts) { Text(tr("কন্টাক্টের অনুমতি (নাম বলে মেসেজ ও কল)", "Contacts (message and call by name)")) }
                     Spacer(Modifier.height(10.dp))
