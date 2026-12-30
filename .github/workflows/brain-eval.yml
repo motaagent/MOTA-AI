@@ -1,0 +1,17 @@
+name: Brain model test
+on:
+  push:
+    branches: ["eval/**"]
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get llama.cpp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir llama && gh release download -R ggml-org/llama.cpp -p 'llama-*-bin-ubuntu-x64.tar.gz' -O llama.tgz && tar -xzf llama.tgz -C llama
+      - run: python3 -I tools/brain_eval.py
