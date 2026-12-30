@@ -98,11 +98,11 @@ object Ai {
         throw problem!!
     }
 
-    private fun send(account: Account, history: List<Message>, memories: List<String>, files: List<Attachment>) =
+    private fun send(account: Account, history: List<Message>, memories: List<String>, files: List<Attachment>, tools: String = "") =
         if (account.url.isEmpty()) {
-            Gemini.reply(account, history, memories, files)
+            Gemini.reply(account, history, memories, files, tools)
         } else {
-            OpenAiCompatible.reply(account, Gemini.persona(memories), history, files)
+            OpenAiCompatible.reply(account, Gemini.persona(memories, tools), history, files)
         }
 
     /** Tries the keys from top to bottom, so a used-up key does not stop the chat. */
@@ -110,11 +110,12 @@ object Ai {
         accounts: List<Account>,
         history: List<Message>,
         memories: List<String> = emptyList(),
-        files: List<Attachment> = emptyList()
+        files: List<Attachment> = emptyList(),
+        tools: String = ""
     ): Result<String> {
         var first: Result<String>? = null
         for (account in accounts) {
-            val result = runCatching { send(account, history, memories, files) }
+            val result = runCatching { send(account, history, memories, files, tools) }
             if (result.isSuccess) return result
             if (first == null) first = result
         }

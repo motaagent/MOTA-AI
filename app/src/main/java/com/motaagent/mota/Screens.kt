@@ -736,13 +736,14 @@ private fun Colours(assistant: Assistant) {
     ) { Text(tr("আগের রঙে ফিরে যাও", "Reset colours"), color = Color.Black) }
 }
 
-private enum class Page { BACKUP, CONTROL, MIND, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
+private enum class Page { BACKUP, CONTROL, MIND, MCP, VOICE_KEY, THEME, NAME, LANGUAGE, VOICE, CAMERA, PERMISSIONS }
 
 @Composable
 private fun title(page: Page) = when (page) {
     Page.BACKUP -> tr("গুগল দিয়ে ডেটা সেভ", "Google sign-in and backup")
     Page.CONTROL -> tr("কন্টাক্ট ও সাইড লাইট", "Contacts and side light")
     Page.MIND -> tr("মাইন্ড এপিআই কী", "Mind API key")
+    Page.MCP -> tr("এমসিপি টুল", "MCP tools")
     Page.VOICE_KEY -> tr("ভয়েসের এপিআই কী", "Voice API key")
     Page.THEME -> tr("থিম ও রং পরিবর্তন করুন", "Theme and colours")
     Page.NAME -> tr("নাম সেভ করুন", "Save a name")
@@ -750,6 +751,33 @@ private fun title(page: Page) = when (page) {
     Page.VOICE -> tr("কণ্ঠ", "Voice")
     Page.CAMERA -> tr("ক্যামেরা", "Camera")
     Page.PERMISSIONS -> tr("অনুমতি ও চালু-বন্ধ", "Permissions and switches")
+}
+
+@Composable
+private fun McpServers(assistant: Assistant) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    Text(
+        tr(
+            "MCP সার্ভারের ঠিকানা দিলে MOTA নতুন কাজ পারবে। এর জন্য মাইন্ড এপিআই কী লাগবে। প্রতিবার চালানোর আগে অনুমতি চাইবে। শুধু বিশ্বাসযোগ্য সার্ভার যোগ করুন।",
+            "Add an MCP server to give MOTA new abilities. Needs a Mind API key. It asks before every use. Add only servers you trust."
+        ),
+        fontSize = 13.sp, color = Soft
+    )
+    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("নাম", "Name")) })
+    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("https://...") })
+    OutlinedTextField(
+        token, { token = it }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(tr("টোকেন (থাকলে)", "Token (if any)")) }, visualTransformation = PasswordVisualTransformation()
+    )
+    Button(onClick = { assistant.addMcp(name, url, token) { name = ""; url = ""; token = "" } }) {
+        Text(tr("যুক্ত করুন", "Connect"))
+    }
+    Text(assistant.mcpMessage, fontSize = 13.sp, color = Accent)
+    assistant.mcpServers.forEach { server ->
+        MenuRow(server.name + tr("  (সরাতে চাপুন)", "  (tap to remove)")) { assistant.removeMcp(server) }
+    }
 }
 
 @Composable
@@ -810,6 +838,7 @@ private fun SettingsPanel(assistant: Assistant, host: Host, modifier: Modifier, 
                     OutlinedButton(onClick = host::allowOverlay) { Text(tr("অন্য অ্যাপের উপরে আলো ও বাটন দেখানোর অনুমতি", "Allow the side light and button over other apps")) }
                 }
                 Page.MIND -> Keys(assistant, false)
+                Page.MCP -> McpServers(assistant)
                 Page.VOICE_KEY -> {
                     SwitchRow(
                         if (assistant.apiVoice) tr("চালু: এপিআই-এর কণ্ঠ", "On: API voice") else tr("বন্ধ: ফোনের কণ্ঠ", "Off: phone voice"),

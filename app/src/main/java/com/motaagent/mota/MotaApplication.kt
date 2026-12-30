@@ -7,5 +7,5 @@ class MotaApplication : Application() {
     /** The opening animation plays once each time the app's process starts. */
     var splashShown = false
 
-    val assistant by lazy { Assistant(this) }
+    val assistant by lazy { Assistant(this).also { it.loadTools() } }
 }

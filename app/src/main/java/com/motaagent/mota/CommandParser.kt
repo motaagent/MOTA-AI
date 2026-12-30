@@ -237,6 +237,18 @@ object CommandParser {
     fun isCancel(text: String): Boolean =
         normalize(text) in listOf("না", "থাক", "না থাক", "বাতিল", "বাদ দাও", "no", "cancel").map(::normalize)
 
+    /** Two or more CMD lines that are all safe to run without asking, else null. */
+    fun harmlessSteps(reply: String): List<Command>? {
+        val lines = reply.lines().map { it.trim() }.filter { it.startsWith("CMD:") }
+        if (lines.size < 2) return null
+        val steps = lines.take(6).map { parse(it.removePrefix("CMD:")) }
+        val safe = steps.withIndex().all { (i, c) ->
+            c is Command.Torch || c is Command.Volume || c is Command.Alarm || c is Command.AddNote ||
+                (c is Command.OpenApp && i == steps.lastIndex)
+        }
+        return if (safe) steps else null
+    }
+
     fun yesNo(text: String): Boolean? {
         val tokens = normalize(text).split(" ")
         if (tokens.size > 4) return null

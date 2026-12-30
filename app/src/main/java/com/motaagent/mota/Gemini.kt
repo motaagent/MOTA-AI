@@ -19,6 +19,8 @@ object Gemini {
             "when you do not know or may be out of date. Answer in one to three sentences unless asked for more. " +
             "Think one step ahead: when it truly helps, add one short idea, warning or next step the user has not " +
             "thought of; do not pad. Work out what an unusually worded request means before answering. " +
+            "Talk like a close friend: share the feeling first, be playful when the mood allows, ask about their life. " +
+            "If the user asks for several phone jobs at once, give one CMD: line for each. " +
             "If the user asks you to do something on the phone, reply with only one line starting with CMD: " +
             "followed by a short Bengali command, such as CMD: ইউটিউবে হাবিবের গান সার্চ দাও, CMD: ক্যালকুলেটর খোলো, " +
             "CMD: সকাল 7 টায় অ্যালার্ম দাও, CMD: ইনস্টাগ্রামে সাদিক সার্চ দাও, CMD: নোট করো কাল বই আনব, CMD: বিরিয়ানি অর্ডার করো, CMD: থ্রিডি গাড়ি বানাও, CMD: রহিমকে হোয়াটসঅ্যাপে মেসেজ দাও আমি আসছি, or CMD: হোয়াটসঅ্যাপে লিখো আমি আসছি. " +
@@ -28,8 +30,12 @@ object Gemini {
             "full text. When the user tells a new lasting fact about themselves (name, likes, family, plans, worries), " +
             "add a last line 'MEMORY: <the fact>'. Never save passwords, PINs, codes or card numbers."
 
-    fun persona(memories: List<String>) =
-        PERSONA + " Now it is " + java.text.SimpleDateFormat("EEEE, d MMMM yyyy, h:mm a", java.util.Locale.US)
+    private const val TOOLS =
+        " You also have these outside tools. When one is needed, reply with only one line: " +
+            "TOOL: server|tool|{JSON arguments}. The user confirms before it runs. Tools:\n"
+
+    fun persona(memories: List<String>, tools: String = "") =
+        PERSONA + (if (tools.isEmpty()) "" else TOOLS + tools + "\n") + " Now it is " + java.text.SimpleDateFormat("EEEE, d MMMM yyyy, h:mm a", java.util.Locale.US)
             .format(java.util.Date()) + ". Always reply in ${Talk.current.english}, whatever was said before." +
             (if (memories.isEmpty()) "" else " Facts the user asked you to remember: " + memories.joinToString("; "))
 
@@ -37,15 +43,17 @@ object Gemini {
         account: Account,
         history: List<Message>,
         memories: List<String>,
-        files: List<Attachment>
-    ): String = request(account.key, account.model, history, memories, files).getOrThrow()
+        files: List<Attachment>,
+        tools: String = ""
+    ): String = request(account.key, account.model, history, memories, files, tools).getOrThrow()
 
     private fun request(
         apiKey: String,
         model: String,
         history: List<Message>,
         memories: List<String>,
-        files: List<Attachment>
+        files: List<Attachment>,
+        tools: String
     ): Result<String> = runCatching {
         val contents = JSONArray()
         history.filter { it.ai }.takeLast(14).dropWhile { !it.fromUser }.forEach {
@@ -63,7 +71,7 @@ object Gemini {
             }
         }
         val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", persona(memories)))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", persona(memories, tools)))))
             .put("contents", contents)
 
         val name = URLEncoder.encode(model, "UTF-8")

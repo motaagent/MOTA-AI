@@ -55,6 +55,20 @@ class Store(context: Context) {
         prefs.edit().putString(name, array.toString()).apply()
     }
 
+    var mcpServers: List<McpServer>
+        get() = runCatching {
+            val array = JSONArray(prefs.getString("mcp_servers", "[]"))
+            List(array.length()) {
+                val o = array.getJSONObject(it)
+                McpServer(o.getString("name"), o.getString("url"), o.getString("token"))
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val array = JSONArray()
+            value.forEach { array.put(JSONObject().put("name", it.name).put("url", it.url).put("token", it.token)) }
+            prefs.edit().putString("mcp_servers", array.toString()).apply()
+        }
+
     /** Moves a key saved by an older version into the list. */
     fun migrateKey() {
         val key = prefs.getString("api_key", "").orEmpty()

@@ -105,7 +105,45 @@ class OfflineMind(private val pick: (Int) -> Int = { (0 until it).random() }) {
         if (t.split(" ").size <= 3 && t.split(" ").any { it in words("হাই", "হ্যালো", "hello", "hi", "hey") }) {
             return say("হ্যালো বস! বলুন, কী করব?", "Hello boss! What shall I do?")
         }
+        friend(t, bengali)?.let { return it }
         return null
+    }
+
+    /** Everyday feelings and life, answered like a friend. */
+    private fun friend(t: String, bengali: Boolean): String? {
+        fun say(bn: String, en: String) = if (bengali) bn else en
+        fun has(vararg list: String) = t.hasAny(words(*list))
+        return when {
+            has("রাগ হচ্ছে", "রাগ লাগছে", "মেজাজ খারাপ", "angry") ->
+                say("ওহ, কে রাগাল বস? আগে একটা লম্বা শ্বাস নিন, তারপর আমাকে খুলে বলুন।", "Who upset you, boss? Take a slow breath, then tell me.")
+            has("ঝগড়া", "বকা দিছে", "বকেছে") ->
+                say("খারাপই লাগার কথা। কী নিয়ে হলো? মাথা ঠান্ডা হলে আবার কথা বললে অনেক সময় মিটে যায়।", "That hurts. What was it about? Talking again once calm often helps.")
+            has("কাজের চাপ", "অনেক চাপ", "অফিসে সমস্যা", "stress") ->
+                say("চাপটা বেশি যাচ্ছে বুঝছি। সবচেয়ে জরুরি একটা কাজ বলুন, সেটা তালিকায় তুলে রাখি।", "That is a lot of pressure. Name the most urgent job and I will note it.")
+            has("ঘুম আসছে না", "ঘুম আসে না", "cant sleep", "can't sleep") ->
+                say("ঘুম আসছে না? ফোনের আলো কমিয়ে একটু শুয়ে থাকুন। মাথায় কিছু ঘুরলে আমাকে বলে হালকা হোন।", "Cannot sleep? Dim the screen and lie back. If something is on your mind, tell me.")
+            has("জ্বর", "শরীর খারাপ", "মাথা ব্যথা", "অসুস্থ") ->
+                say("আহা, শরীরের দিকে খেয়াল রাখুন বস। বিশ্রাম নিন, বেশি খারাপ লাগলে বা না কমলে ডাক্তার দেখান।", "Take care, boss. Rest, and see a doctor if it is bad or does not ease.")
+            has("পরীক্ষা", "ইন্টারভিউ", "exam", "interview") ->
+                say("আপনি পারবেন বস। কবে? তারিখটা বললে মনে করিয়ে দেব।", "You can do it, boss. When is it?")
+            has("ভালো খবর", "খুব খুশি", "পাস করেছি", "চাকরি পেয়েছি", "good news") ->
+                say("বাহ, দারুণ খবর বস! শুনে আমারও ভালো লাগল। কীভাবে হলো, বলুন তো!", "Wonderful news, boss! Tell me how it happened!")
+            has("টাকা নেই", "টাকার সমস্যা", "অভাব") ->
+                say("টাকার টান খুব চিন্তার। কোন খরচটা আগে সামলাতে হবে বলুন, একসাথে ভাবি।", "Money trouble is hard. Tell me the most urgent cost and let us think.")
+            else -> null
+        }
+    }
+
+    /** Keeps the talk going when nothing else matched; questions get an honest "I do not know". */
+    fun chat(text: String, bengali: Boolean): String {
+        val t = " " + CommandParser.normalize(text) + " "
+        val asking = text.contains("?") || words("কী", "কি", "কেন", "কিভাবে", "কীভাবে", "কোথায়", "কখন", "কে", "কত", "what", "why", "how", "where", "who", "when")
+            .any { t.contains(" $it ") }
+        return when {
+            asking -> unknown(bengali)
+            !bengali -> one("I see. Then what happened?", "I am listening, boss. Tell me more.", "Hmm. How do you feel about it?")
+            else -> one("আচ্ছা, তারপর?", "শুনছি বস, আরেকটু বলুন।", "হুম, বুঝলাম। আপনার কেমন লাগছে এতে?", "তাই নাকি! তারপর কী হলো?")
+        }
     }
 
     fun help(bengali: Boolean) =
