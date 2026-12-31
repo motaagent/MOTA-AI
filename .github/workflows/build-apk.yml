@@ -86,4 +86,4 @@ jobs:
           script: gradle :app:connectedDebugAndroidTest --no-daemon || { adb logcat -d | grep -E "MOTASHOT|MOTATEST|AndroidRuntime|DEBUG   " | tail -200; exit 1; }
       - name: Test results and screens
         run: |
-          find app/build/outputs/androidTest-results -name "logcat-*.txt" -exec grep -h -E "MOTATEST|MOTASHOT" {} + || true
+          find app/build/outputs/androidTest-results -name "logcat-*.txt" -exec grep -h -E "MOTATEST|MOTASHOT|MOTAWEB" {} + || true
