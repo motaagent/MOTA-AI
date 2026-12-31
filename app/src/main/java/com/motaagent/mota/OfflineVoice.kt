@@ -172,6 +172,7 @@ class OfflineVoice(private val context: Context) {
     // Sound is played on its own thread, so that the next piece is made meanwhile.
     private val speakers = Executors.newSingleThreadExecutor()
     @Volatile var volume = 1f
+    @Volatile private var current: AudioTrack? = null
     /** Short answers said before are not made again. Used on the worker thread only. */
     private val kept = object : LinkedHashMap<String, ShortArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShortArray>?) = size > 40
@@ -246,7 +247,7 @@ class OfflineVoice(private val context: Context) {
                     val voice = engine(name)
                     fun play(sound: ShortArray) {
                         if (playing == null) {
-                            val player = player(voice.rate).also { track = it }
+                            val player = player(voice.rate).also { track = it; current = it }
                             player.play()
                             main.post { if (mine == generation) onStart() }
                             playing = speakers.submit {
@@ -341,6 +342,12 @@ class OfflineVoice(private val context: Context) {
     fun stop() {
         generation++
         speaking = false
+        // Silence at once, even while the next sentence is still being made.
+        runCatching {
+            current?.pause()
+            current?.flush()
+        }
+        current = null
     }
 
     companion object {

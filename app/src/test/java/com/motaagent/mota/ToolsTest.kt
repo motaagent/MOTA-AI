@@ -28,4 +28,19 @@ class ToolsTest {
         assertEquals("আচ্ছা, তারপর?", mind.chat("আজ বাজারে গিয়েছিলাম", true))
         assertTrue(mind.chat("চাঁদ কত দূরে", true).contains("অফলাইনে"))
     }
+
+    @Test fun stopOnlyMeansQuiet() {
+        assertTrue(CommandParser.isStop("থামো"))
+        assertTrue(CommandParser.isStop("মোটা একটু থামো তো"))
+        assertTrue(!CommandParser.isStop("গান থামাও কিভাবে"))
+    }
+
+    @Test fun whatGoesToTheInternet() {
+        assertEquals(Web.Kind.FACT, Web.query("পদ্মা সেতু সম্পর্কে বলো")!!.kind)
+        assertEquals(Web.Kind.NEWS, Web.query("আজকের খবর বলো")!!.kind)
+        assertEquals(Web.Kind.WEATHER, Web.query("সিলেটের আবহাওয়া কেমন")!!.kind)
+        assertNull(Web.query("আমার মেয়ে কে"))
+        assertNull(Web.query("আজ বাজারে গিয়েছিলাম"))
+        assertEquals(listOf("A & B"), Web.titles("<title>feed</title><item><title>A &amp; B</title></item>"))
+    }
 }

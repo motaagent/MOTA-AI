@@ -182,7 +182,7 @@ object CommandParser {
         return null
     }
 
-    private val stopWords = words("থামো", "থাম", "থামুন", "থামাও", "চুপ", "শোনো", "শুনো", "দাঁড়াও", "wait", "মোটা", "stop", "mota", "रुको", "رکو")
+    private val stopWords = words("থামো", "থাম", "থামুন", "থামেন", "থেমে", "থামাও", "চুপ", "শোনো", "শুনো", "দাঁড়াও", "wait", "মোটা", "stop", "mota", "रुको", "رکو")
 
     /**
      * The microphone also hears MOTA's own voice. Returns what the user said over it,
@@ -247,6 +247,15 @@ object CommandParser {
                 (c is Command.OpenApp && i == steps.lastIndex)
         }
         return if (safe) steps else null
+    }
+
+    private val stops = words("থামো", "থাম", "থামুন", "থামেন", "থামাও", "থামবে", "থেমে", "চুপ", "stop", "thamo", "रुको", "رکو")
+    private val stopFillers = words("করো", "কর", "করুন", "যাও", "যান", "তো", "একটু", "এবার", "এখন", "মোটা", "প্লিজ", "please", "mota", "it")
+
+    /** "থামো" and the like: MOTA only has to be quiet, not answer. */
+    fun isStop(text: String): Boolean {
+        val tokens = normalize(text).split(" ").filter { it.isNotEmpty() }
+        return tokens.any { it in stops } && tokens.all { it in stops || it in stopFillers }
     }
 
     fun yesNo(text: String): Boolean? {

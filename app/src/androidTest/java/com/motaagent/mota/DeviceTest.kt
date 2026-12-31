@@ -26,6 +26,14 @@ class DeviceTest {
     private val automation by lazy { instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES) }
 
     /** Both offline voices must make real sound from Bengali text. */
+    /** Real requests to the free sources; the answers are logged for reading. */
+    @Test fun internetWithoutKey() {
+        listOf("পদ্মা সেতু সম্পর্কে বলো", "বাংলাদেশের রাজধানী কী", "আজকের খবর বলো", "ঢাকার আবহাওয়া কেমন").forEach {
+            val answer = runCatching { Web.answer(Web.query(it)!!, true) }
+            Log.i("MOTAWEB", "$it => ${answer.getOrElse { e -> "ERROR $e" }}")
+        }
+    }
+
     @Test fun offlineVoicesSpeak() {
         val voice = OfflineVoice(instrumentation.targetContext)
         val text = "হ্যালো বস! আমি মোটা। আজ সময় 5:30, আপনাকে কীভাবে সাহায্য করতে পারি?"

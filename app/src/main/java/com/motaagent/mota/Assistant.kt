@@ -560,6 +560,12 @@ class Assistant(context: Context) {
         }
         when {
             asleep -> if (command is Command.Wake) handle(said) else scheduleListen()
+            command is Command.Chat && CommandParser.isStop(said) -> {
+                pending = null
+                awaiting = null
+                status = ""
+                scheduleListen()
+            }
             pending != null && CommandParser.yesNo(said) != null -> confirm(CommandParser.yesNo(said) == true)
             !awake && command !is Command.Sleep -> {
                 note = tr("\"হে মোটা\" না বলায় ধরিনি: ", "Ignored without \"Hey MOTA\": ") + heard
@@ -599,7 +605,10 @@ class Assistant(context: Context) {
         }
         if (attachments.isEmpty() && command is Command.Chat && accounts.isEmpty()) {
             add(Message(true, text, ai = true))
-            answer(offline(text) ?: mind.chat(text, talk == Talk.BENGALI), ai = true)
+            val own = offline(text)
+            val lookup = if (own == null) Web.query(text) else null
+            if (lookup != null) searchWeb(lookup)
+            else answer(own ?: mind.chat(text, talk == Talk.BENGALI), ai = true)
             return
         }
         if (attachments.isNotEmpty() || command is Command.Chat) {
@@ -1058,6 +1067,30 @@ class Assistant(context: Context) {
         else scheduleListen()
     }
 
+    /** Looks the question up on free public sites; needs internet but no key. */
+    private fun searchWeb(lookup: Web.Lookup) {
+        mode = Mode.THINKING
+        status = tr("ইন্টারনেটে খুঁজছি...", "Searching the internet...")
+        val request = ++requestId
+        val bengali = talk == Talk.BENGALI
+        Thread {
+            val result = runCatching { Web.answer(lookup, bengali) }
+            main.post {
+                if (request != requestId) return@post
+                mode = Mode.IDLE
+                status = ""
+                // What a web page says is only read out, never treated as a command.
+                answer(
+                    result.fold(
+                        { it ?: spoken("বস, ইন্টারনেটে এটার ভালো উত্তর পেলাম না। \"সার্চ দাও\" বললে ব্রাউজারে খুলে দেব।", "Boss, I found no good answer. Say \"search\" and I will open the browser.") },
+                        { spoken("বস, ইন্টারনেটে যেতে পারছি না। মোবাইল ডাটা বা ওয়াইফাই চালু করুন।", "Boss, I cannot reach the internet. Turn on mobile data or Wi-Fi.") }
+                    ),
+                    ai = true
+                )
+            }
+        }.start()
+    }
+
     /** Asks every saved server for its tools; a server that fails is skipped. */
     fun loadTools() {
         val servers = mcpServers
@@ -1341,8 +1374,6 @@ class Assistant(context: Context) {
             onReady = {},
             onLevel = { level = it },
             onPartial = { heard ->
-                // Speaking more softly lets the microphone hear the user better.
-                if (!cutIn && CommandParser.otherVoice(heard, spoken)) speaker.duck()
                 val words = mine(heard)
                 if (words != null) {
                     if (!cutIn) interrupt()

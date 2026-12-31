@@ -5,6 +5,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -77,7 +78,7 @@ private class OrbPlayer(private val view: TextureView) : TextureView.SurfaceText
 
 /** The orb video. It turns faster and pulses while MOTA listens, thinks or speaks. */
 @Composable
-fun VideoOrb(mode: Mode, size: Dp, background: Color) {
+fun VideoOrb(mode: Mode, size: Dp, background: Color, onTap: () -> Unit = {}) {
     val speed = when (mode) {
         Mode.IDLE -> 0.6f
         Mode.LISTENING -> 1.2f
@@ -99,7 +100,7 @@ fun VideoOrb(mode: Mode, size: Dp, background: Color) {
         value
     }
     val holder = remember { arrayOfNulls<OrbPlayer>(1) }
-    Box(Modifier.size(size).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape)) {
+    Box(Modifier.size(size).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).clickable(onClick = onTap)) {
         AndroidView(
             factory = { context ->
                 TextureView(context).also { view ->

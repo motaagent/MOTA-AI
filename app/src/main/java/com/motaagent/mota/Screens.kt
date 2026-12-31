@@ -372,7 +372,7 @@ private fun Waves(mode: Mode, level: Float, modifier: Modifier) {
 private fun LiveVoice(assistant: Assistant, host: Host, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        VideoOrb(assistant.mode, 250.dp, Background)
+        VideoOrb(assistant.mode, 250.dp, Background) { assistant.stopTalking() }
         Spacer(Modifier.height(12.dp))
         Text(assistant.status, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 3)
         Waves(assistant.mode, assistant.level, Modifier.fillMaxWidth().height(60.dp))
@@ -402,7 +402,7 @@ private fun Home(assistant: Assistant, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        VideoOrb(assistant.mode, 250.dp, Background)
+        VideoOrb(assistant.mode, 250.dp, Background) { assistant.stopTalking() }
         Spacer(Modifier.height(12.dp))
         Text(tr("মোটা-কে জিজ্ঞেস করুন", "Ask MOTA"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(assistant.status, color = Soft, fontSize = 13.sp, textAlign = TextAlign.Center)
